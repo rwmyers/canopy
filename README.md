@@ -31,11 +31,25 @@ Then look at it:
 
 That prints an address for your browser. It only answers on this machine. From another one, use an SSH tunnel: `ssh -L 8421:localhost:8421 nexus`. The page loads nothing from the internet.
 
+### Chat
+
+The chat box runs a CLI on this machine, once per message. By default that's Claude Code, and it has to be installed and signed in. It runs in an empty folder and gets only canopy's five tools: `find_items`, `get_item`, `get_calls`, `read_source` and `propose_filter`. Your messages, and the items and source lines the CLI asks for, may go to a hosted model. Everything else stays here.
+
+```bash
+canopy cli               # show what it runs
+canopy cli --off         # run no CLI at all. --on turns it back on
+canopy cli --set "mycli --tools {mcp_config}" --resume "--session {session}"
+canopy cli --default     # back to Claude Code
+```
+
+The setting is in `~/.config/canopy/settings.json`, not in the target directory or the web UI, because it decides which program runs.
+
 ## Layout
 
 - `canopy/languages/` has one file per language. Nothing else in canopy looks at the language.
 - `canopy/facts.py` is what a language file reports, and `canopy/resolve.py` joins those facts into the graph.
 - `canopy/server.py` serves the web UI. Its source is in `web/`, and the built copy in `canopy/ui/` is committed, so running canopy doesn't need Node.
+- `canopy/chat.py` runs the CLI, and `canopy/tools.py` is the MCP server with the five tools.
 - `canopy/schemas/` describes the JSON files.
 
 ## Tests
