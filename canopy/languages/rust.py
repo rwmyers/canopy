@@ -522,10 +522,9 @@ class Reader:
         made = [self.expression(item, scope, out) for item in named(args)]
         call = f.Call(target)
         out.append(f.CallStep(line(node), self.shown(node), call))
-        if name == "new" and plain(inner).split("::")[-2:-1][0] in ("Box", "Rc", "Arc", "Mutex", "RefCell", "RwLock") \
-                and len(made) == 1:
-            return made[0] if isinstance(made[0], (f.Typed, f.Call)) and \
-                plain(inner).split("::")[-2] == "Box" else call
+        holder = plain(inner).rpartition("::")[0].rpartition("::")[2]
+        if name == "new" and holder == "Box" and len(made) == 1 and isinstance(made[0], (f.Typed, f.Call)):
+            return made[0]
         return call
 
 
