@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { tidy } from "./filters";
 import type { Model } from "./model";
-import { itemOptions, pathOptions, Picker } from "./Picker";
+import { itemOptions, pathOptions, Picker, startOptions } from "./Picker";
+import { methodTitle } from "./sequence";
 import type { Certainty, Filters, ItemKind, LinkKind, Visibility } from "./types";
 
 const KINDS: [ItemKind, string][] = [["class", "Classes"], ["function", "Functions"], ["field", "Fields"], ["method", "Methods"]];
@@ -27,7 +28,15 @@ function Toggles<T extends string>({ all, on, onChange }: { all: [T, string][]; 
   );
 }
 
-export function FilterPanel({ model, filters, onChange }: { model: Model; filters: Filters; onChange: (f: Filters) => void }) {
+interface Props {
+  model: Model;
+  filters: Filters;
+  onChange: (f: Filters) => void;
+  /** Set for a sequence diagram, which has a starting method and no arrows between classes */
+  sequence?: { start?: string; depth: number; setStart: (id: string | undefined) => void; setDepth: (n: number) => void };
+}
+
+export function FilterPanel({ model, filters, onChange, sequence }: Props) {
   const set = (change: Partial<Filters>) => onChange(tidy({ ...filters, ...change }));
   const classes = useMemo(() => itemOptions(model, ["class", "function"]), [model]);
   const folders = useMemo(() => pathOptions(model.folders, "folder"), [model]);
@@ -37,9 +46,23 @@ export function FilterPanel({ model, filters, onChange }: { model: Model; filter
   const shown = <T extends string>(all: [T, string][], hidden?: T[]) => all.map(([k]) => k).filter((k) => !hidden?.includes(k));
   const hidden = <T extends string>(all: [T, string][], on: T[]) => all.map(([k]) => k).filter((k) => !on.includes(k));
   const near = filters.near;
+  const starts = useMemo(() => startOptions(model), [model]);
+  const kinds = sequence ? KINDS.filter(([k]) => k === "function" || k === "method") : KINDS;
   return (
     <div className="filters">
-      <Group title="Around a class">
+      {sequence ? (
+        <Group title="Starting method">
+          {sequence.start ? (
+            <button className="chosen" title={sequence.start} onClick={() => sequence.setStart(undefined)}>
+              <span>{methodTitle(model, sequence.start)}</span><i aria-label="Remove">×</i>
+            </button>
+          ) : <Picker label="Choose a starting method" placeholder="Choose a method" options={starts} onPick={(o) => sequence.setStart(o.key)} />}
+          <label className="number">Calls deep
+            <input type="number" min={1} max={12} value={sequence.depth}
+              onChange={(e) => sequence.setDepth(Math.max(1, Math.min(12, Math.round(+e.target.value) || 1)))} />
+          </label>
+        </Group>
+      ) : <Group title="Around a class">
         {near ? (
           <div className="near">
             <button className="chosen" title={near.item} onClick={() => set({ near: undefined })}>
@@ -52,7 +75,7 @@ export function FilterPanel({ model, filters, onChange }: { model: Model; filter
           </div>
         ) : <Picker label="Choose a class to look around" placeholder="Choose a class" options={classes}
               onPick={(o) => set({ near: { item: o.key, steps: 1 } })} />}
-      </Group>
+      </Group>}
       <Group title="Folder">
         <Picker label="Add a folder" placeholder="Add a folder" options={folders}
           onPick={(o) => set({ folders: [...new Set([...(filters.folders ?? []), o.key])] })} />
@@ -71,16 +94,16 @@ export function FilterPanel({ model, filters, onChange }: { model: Model; filter
         </Group>
       )}
       <Group title="Item types">
-        <Toggles all={KINDS} on={filters.kinds ?? KINDS.map(([k]) => k)} onChange={(on) => set({ kinds: some(on, KINDS) })} />
+        <Toggles all={kinds} on={filters.kinds ?? kinds.map(([k]) => k)} onChange={(on) => set({ kinds: some(on, kinds) })} />
       </Group>
       <Group title="Visibility">
         <Toggles all={VISIBILITY} on={filters.visibility ?? VISIBILITY.map(([k]) => k)}
           onChange={(on) => set({ visibility: some(on, VISIBILITY) })} />
       </Group>
-      <Group title="Links">
+      {!sequence && <Group title="Links">
         <Toggles all={LINKS} on={shown(LINKS, filters.hide_links)} onChange={(on) => set({ hide_links: hidden(LINKS, on) })} />
-      </Group>
-      <Group title="Certainty of links">
+      </Group>}
+      <Group title={sequence ? "Certainty of calls" : "Certainty of links"}>
         <Toggles all={CERTAINTY} on={shown(CERTAINTY, filters.hide_certainty)}
           onChange={(on) => set({ hide_certainty: hidden(CERTAINTY, on) })} />
       </Group>

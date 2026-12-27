@@ -8,12 +8,15 @@ import { FilterPanel } from "./FilterPanel";
 import { step, type Doc } from "./history";
 import { arrange, startSize } from "./layout";
 import { Model } from "./model";
-import { Picker, searchOptions, type Option } from "./Picker";
+import { Picker, searchOptions, startOptions, type Option } from "./Picker";
+import { sequence } from "./sequence";
+import { SequenceDiagram } from "./SequenceDiagram";
 import type { Filters, View } from "./types";
 import { ViewMenu } from "./ViewMenu";
 import { carryOver, changes, forget, fromView, show, titleOf, toView } from "./views";
 
-export const FRESH: Doc = { filters: START, hidden: [], layout: {}, arranged: false, known: null, members: {}, depth: 3 };
+export const FRESH: Doc = { diagram: "class", view: null, filters: START, hidden: [], layout: {}, arranged: false, known: null, members: {}, depth: 2 };
+const FRESH_SEQUENCE: Doc = { ...FRESH, diagram: "sequence", filters: {} };
 const SMALL = 60, MANY = 150;
 
 export function App() {
@@ -51,27 +54,29 @@ function Workspace({ model }: { model: Model }) {
   const amend = useCallback((c: Partial<Doc>) => change({ type: "amend", change: c }), []);
   const setFilters = useCallback((filters: Filters) => commit({ filters: tidy(filters) }), [commit]);
 
-  const shown = useMemo(() => show(model, doc), [model, doc.filters, doc.hidden, doc.known, doc.saved]);
+  const shown = useMemo(() => show(model, doc), [model, doc.filters, doc.hidden, doc.known, doc.view]);
+  const inSequence = doc.diagram === "sequence";
+  const seq = useMemo(() => inSequence && doc.start ? sequence(model, { start: doc.start, depth: doc.depth, filters: doc.filters, hidden: doc.hidden }) : null,
+    [model, inSequence, doc.start, doc.depth, doc.filters, doc.hidden]);
   const [refused, setRefused] = useState<Set<string>>(new Set());
-  const since = useMemo(() => changes(model, doc, shown.matched, refused), [model, doc, shown.matched, refused]);
+  const since = useMemo(() => changes(model, doc, refused), [model, doc, refused]);
 
   const [saved, setSaved] = useState<Saved[]>([]);
-  const [view, setView] = useState<View | null>(null);
+  const view = doc.view;
   const [problem, setProblem] = useState("");
   useEffect(() => { api.views().then((r) => setSaved(r.views), (e: Error) => setProblem(e.message)); }, []);
   const openView = (v: View) => {
     change({ type: "open", doc: fromView(v) });
-    setView(v); setRefused(new Set()); setDrawMany(true); select(null); setFocus((n) => n + 1);
+    setRefused(new Set()); setDrawMany(true); select(null); setFocus((n) => n + 1);
   };
   const saveView = async (name: string) => {
     const made = toView(name, model, doc);
     setSaved((await api.saveView(made)).views);
-    setView(made);
-    change({ type: "saved", change: { known: made.known, members: made.members!, saved: made.filters } });
+    change({ type: "saved", change: { known: made.known, members: made.members!, view: made } });
   };
   const deleteView = async (name: string) => {
     setSaved((await api.deleteView(name)).views);
-    if (view?.name === name) setView(null);
+    if (view?.name === name) change({ type: "saved", change: { known: null, members: {}, view: null } });
   };
   const edited = useMemo(() => {
     if (!view) return false;
@@ -80,10 +85,26 @@ function Workspace({ model }: { model: Model }) {
       JSON.stringify([view.filters, view.hidden, view.layout, view.start, view.depth]);
   }, [view, model, doc]);
   const search = useMemo(() => searchOptions(model), [model]);
+  const starts = useMemo(() => startOptions(model), [model]);
+
+  const setDiagram = (diagram: Doc["diagram"]) => {
+    if (diagram === doc.diagram) return;
+    const { other, ...here } = doc;
+    commit({ ...(other ?? (diagram === "class" ? FRESH : FRESH_SEQUENCE)), start: other?.start, other: here });
+    select(null);
+  };
+  /** Another starting method is another diagram, so columns go back to their automatic places. */
+  const setStart = (start: string | undefined) => {
+    const { other, ...here } = doc;
+    const base = inSequence ? { ...doc, hidden: [] } : { ...(other ?? FRESH_SEQUENCE), hidden: [], filters: other?.filters ?? {}, other: here };
+    commit({ ...base, start, layout: {}, arranged: false, known: null, members: {}, view: null });
+    if (start) select({ item: start });
+  };
   const bad = model.graph.files.filter((f) => f.parse_errors);
 
   /** A search result starts over with that class or folder. The other filters stay. */
   const goTo = (o: Option) => {
+    if (inSequence) { setStart(o.key); return; }
     const kept = { ...doc.filters, folders: undefined, namespaces: undefined, name: undefined, near: undefined };
     if (o.key.startsWith("folder:")) setFilters({ ...kept, folders: [o.key.slice(7)] });
     else { setFilters({ ...kept, near: { item: o.key, steps: 1 } }); select({ item: o.key }); }
@@ -104,6 +125,7 @@ function Workspace({ model }: { model: Model }) {
   }, []);
 
   const rearrange = async () => {
+    if (inSequence) { commit({ layout: {}, arranged: false }); return; }
     const layout = await arrange(new Map(shown.boxes.map((b) => [b.box.id, startSize(b, shown.boxes.length)])), shown.edges);
     commit({ layout: { ...doc.layout, ...layout }, arranged: false });
     setFocus((n) => n + 1);
@@ -113,23 +135,30 @@ function Workspace({ model }: { model: Model }) {
   const dismiss = useCallback((id: string) => commit(forget(doc, id)), [commit, doc]);
   const lost = [...since.goneMembers.values()].flat().length + since.goneBoxes.length;
 
-  const active = tags(doc.filters, model);
-  const scoped = hasScope(doc.filters) || everything || doc.arranged;
-  const boxes = shown.boxes.length;
+  const active = tags(doc.filters, model, inSequence ? "calls" : "links");
+  const scoped = inSequence ? !!seq : hasScope(doc.filters) || everything || doc.arranged;
+  const boxes = seq ? seq.columns.length : inSequence ? 0 : shown.boxes.length;
+  const count = seq ? `${seq.calls} ${seq.calls === 1 ? "call" : "calls"}, ${boxes} ${boxes === 1 ? "column" : "columns"}` : `${boxes} ${boxes === 1 ? "box" : "boxes"}`;
   return (
     <div className="app">
       <header className="bar">
         <h1>{model.graph.project}{model.graph.commit && <small>{model.graph.commit}</small>}</h1>
-        <Picker label="Find a class, function or folder" placeholder="Find a class, function or folder" options={search} onPick={goTo} />
+        <div className="switch" role="group" aria-label="Kind of diagram">
+          <button aria-pressed={!inSequence} onClick={() => setDiagram("class")}>Classes</button>
+          <button aria-pressed={inSequence} onClick={() => setDiagram("sequence")}>Sequence</button>
+        </div>
+        {inSequence ? <Picker key="start" label="Find a starting method" placeholder="Find a starting method" options={starts} onPick={goTo} />
+          : <Picker key="find" label="Find a class, function or folder" placeholder="Find a class, function or folder" options={search} onPick={goTo} />}
         <ViewMenu saved={saved} current={view?.name ?? null} edited={edited} canSave={scoped && boxes > 0}
           onOpen={openView} onSave={saveView} onDelete={deleteView} />
         <div className="buttons">
           <button onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">Undo</button>
           <button onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">Redo</button>
-          <button onClick={rearrange} disabled={!scoped || !boxes} title="Lay out every box again">Arrange</button>
+          <button onClick={rearrange} disabled={!scoped || !boxes || (inSequence && !doc.arranged)} title={inSequence ? "Put the columns back in order" : "Lay out every box again"}>Arrange</button>
         </div>
       </header>
-      <aside className="panel filter-panel"><FilterPanel model={model} filters={doc.filters} onChange={setFilters} /></aside>
+      <aside className="panel filter-panel"><FilterPanel model={model} filters={doc.filters} onChange={setFilters}
+        sequence={inSequence ? { start: doc.start, depth: doc.depth, setStart, setDepth: (depth) => commit({ depth }) } : undefined} /></aside>
       <main>
         <div className="tags" aria-label="Active filters">
           {active.map((t) => (
@@ -138,7 +167,7 @@ function Workspace({ model }: { model: Model }) {
           {doc.hidden.length > 0 && (
             <button className="tag" onClick={() => commit({ hidden: [] })} title="Show them again">{doc.hidden.length} hidden<i aria-hidden="true">×</i></button>)}
           {active.length > 1 && <button className="clear" onClick={() => setFilters({})}>Clear all</button>}
-          <span className="count" role="status">{scoped ? `${boxes} ${boxes === 1 ? "box" : "boxes"}` : ""}</span>
+          <span className="count" role="status">{scoped ? count : ""}</span>
         </div>
         {problem && <div className="notice" role="alert">{problem}<button onClick={() => setProblem("")}>Close</button></div>}
         {(since.fresh.size > 0 || lost > 0 || since.strayed.length > 0) && (
@@ -155,7 +184,18 @@ function Workspace({ model }: { model: Model }) {
           </div>
         ))}
         <div className="canvas">
-          {!scoped ? (
+          {inSequence ? (!seq ? (
+            <div className="start">
+              <h2>Which method do you want to follow?</h2>
+              <p>The diagram shows the calls it makes, from top to bottom in source order.</p>
+              <Picker label="Starting method" placeholder="Type a method or function" options={starts} onPick={goTo} autoFocus={!history.past.length} />
+            </div>
+          ) : <>
+            {!seq.columns.length && <div className="notice" role="alert">{titleOf(seq.start)} is no longer in the code. Choose another starting method.</div>}
+            {seq.cut && <div className="notice">This diagram is very long, so some calls aren’t followed. Lower “Calls deep”, or add a filter.</div>}
+            {seq.columns.length > 0 && !seq.nodes.length && <div className="notice">{model.graph.bodies[seq.start] ? "Every call in it is filtered out or hidden." : "It has no calls that canopy could read."}</div>}
+            <SequenceDiagram model={model} seq={seq} doc={doc} gone={since.goneBoxes} lost={since.goneMembers} isNew={isNew} selected={selected} select={select} commit={commit} dismiss={dismiss} />
+          </>) : !scoped ? (
             <div className="start">
               <h2>What do you want to look at?</h2>
               <p>{model.graph.files.length} files, {[...model.boxes.values()].filter((b) => b.kind === "class").length} classes. Pick one class or folder to begin.</p>
@@ -180,8 +220,12 @@ function Workspace({ model }: { model: Model }) {
         </div>
       </main>
       <aside className="panel detail-panel">
-        {selected ? <Details model={model} selected={selected} select={select} setNear={(near) => setFilters({ ...doc.filters, near })} hide={hide} />
-          : <p className="hint">Click a class, a member or an arrow to see where it comes from.</p>}
+        {selected ? <Details model={model} selected={selected} select={select} setNear={(near) => {
+          if (!inSequence) { setFilters({ ...doc.filters, near }); return; }
+          const { other, ...here } = doc;
+          commit({ ...(other ?? FRESH), start: undefined, filters: tidy({ ...START, near }), other: here });
+        }} hide={hide} follow={setStart} />
+          : <p className="hint">{inSequence ? "Click a call or a column to see its source." : "Click a class, a member or an arrow to see where it comes from."}</p>}
       </aside>
     </div>
   );

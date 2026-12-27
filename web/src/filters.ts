@@ -127,7 +127,7 @@ export function tidy(filters: Filters): Filters {
 const list = (words: string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 /** One removable tag per filter. */
-export function tags(filters: Filters, model: Model): { text: string; without: Filters }[] {
+export function tags(filters: Filters, model: Model, links = "links"): { text: string; without: Filters }[] {
   const out: { text: string; without: Filters }[] = [];
   const add = (text: string, change: Partial<Filters>) => out.push({ text, without: tidy({ ...filters, ...change }) });
   if (filters.near) {
@@ -143,6 +143,6 @@ export function tags(filters: Filters, model: Model): { text: string; without: F
   if (filters.kinds) add(filters.kinds.length ? `Only ${list(filters.kinds.map((k) => plural[k]))}` : "No item types", { kinds: undefined });
   if (filters.visibility) add(filters.visibility.length ? `Only ${list(filters.visibility)}` : "No visibility", { visibility: undefined });
   for (const k of filters.hide_links ?? []) add(`No “${k}” links`, { hide_links: filters.hide_links!.filter((x) => x !== k) });
-  for (const c of filters.hide_certainty ?? []) add(`No ${c} links`, { hide_certainty: filters.hide_certainty!.filter((x) => x !== c) });
+  for (const c of filters.hide_certainty ?? []) add(`No ${c} ${links}`, { hide_certainty: filters.hide_certainty!.filter((x) => x !== c) });
   return out;
 }

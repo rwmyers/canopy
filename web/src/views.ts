@@ -1,11 +1,12 @@
 import { apply, type Shown } from "./filters";
 import type { Doc } from "./history";
 import { languageOf, type Model } from "./model";
-import type { Filters, Layout, View } from "./types";
+import { columnPlaces, sequence } from "./sequence";
+import type { Layout, View } from "./types";
 
 /** What changed in the code since a view was saved. */
 export interface Changes {
-  /** Match the filters now, and weren't there when the view was saved */
+  /** Match the saved filters now, and weren't there when the view was saved */
   fresh: Set<string>;
   /** Boxes whose class or function is no longer in the graph */
   goneBoxes: { id: string; title: string }[];
@@ -32,16 +33,24 @@ export const memberKeys = (owner: string, members: string[]) => {
   return members.map((m) => m.slice(owner.length + 2).replace(new RegExp(`(^|[^\\w])${own.replace(/[^\w]/g, "\\$&")}(?!\\w)`, "g"), "$1@"));
 };
 
-const same = (a: Filters | null | undefined, b: Filters) => JSON.stringify(a) === JSON.stringify(b);
+/** Whether the diagram still asks for what the open view was saved with. */
+const asSaved = ({ view, ...doc }: Doc) => !!view &&
+  JSON.stringify([view.filters, view.start, view.depth]) === JSON.stringify([doc.filters, ...(doc.diagram === "sequence" ? [doc.start, doc.depth] : [undefined, undefined])]);
+
+/** Everything the open view asks for, in the code as it is now. */
+export function matchedBySaved(model: Model, view: View): Set<string> {
+  return view.diagram === "sequence" ? sequence(model, { start: view.start!, depth: view.depth!, filters: view.filters }).matched : apply(model, view.filters).matched;
+}
 
 /** The diagram, plus what an open view remembers for as long as its filters are the saved ones. */
 export function show(model: Model, doc: Doc): Shown {
-  const keep = doc.known && same(doc.saved, doc.filters) ? new Set(doc.known) : undefined;
+  const keep = doc.known && asSaved(doc) ? new Set(doc.known) : undefined;
   return apply(model, doc.filters, doc.hidden, keep);
 }
 
-export function changes(model: Model, doc: Doc, matched: Set<string>, refused: Set<string>): Changes {
-  if (!doc.known) return NO_CHANGES;
+export function changes(model: Model, doc: Doc, refused: Set<string>): Changes {
+  if (!doc.known || !doc.view) return NO_CHANGES;
+  const matched = matchedBySaved(model, doc.view);
   const known = new Set(doc.known);
   const fresh = new Set([...matched].filter((id) => !known.has(id)));
   const gone = doc.known.filter((id) => !model.items.has(id));
@@ -53,9 +62,10 @@ export function changes(model: Model, doc: Doc, matched: Set<string>, refused: S
     else if (model.items.has(owner)) goneMembers.set(owner, [...(goneMembers.get(owner) ?? []), id]);
     // The rest are members of a class that's gone too, and its box stands for them
   }
-  const strayed = same(doc.saved, doc.filters) ? doc.known.filter((id) => model.items.has(id) && !matched.has(id)) : [];
-  // If the class the view is built around is gone, nothing matches. Look for its new name everywhere then.
-  const lost = doc.filters.near && !model.items.has(doc.filters.near.item);
+  const strayed = doc.known.filter((id) => model.items.has(id) && !matched.has(id));
+  // If what the view is built around is gone, nothing matches. Look for its new name everywhere then.
+  const center = doc.view.start ?? doc.view.filters.near?.item;
+  const lost = center && !model.items.has(center);
   const candidates = lost
     ? [...model.boxes.values()].filter((b) => b.kind === "class" && !known.has(b.id)).map((b) => b.id)
     : [...fresh].filter((id) => model.items.get(id)!.kind === "class");
@@ -93,9 +103,13 @@ export function carryOver(model: Model, doc: Doc, { from, to }: Rename): Partial
   const layout: Layout = {};
   for (const [id, rect] of Object.entries(doc.layout)) if (id !== to) layout[move(id)] = rect;
   const members = Object.fromEntries(Object.entries(doc.members).map(([id, m]) => [move(id), m]));
-  const filters = doc.filters.near?.item === from ? { ...doc.filters, near: { ...doc.filters.near, item: to } } : doc.filters;
+  const around = <T extends { filters: View["filters"]; start?: string }>(x: T): T => ({
+    ...x, ...(x.start ? { start: move(x.start) } : {}),
+    ...(x.filters.near?.item === from ? { filters: { ...x.filters, near: { ...x.filters.near, item: to } } } : {}),
+  });
+  const { filters, start } = around(doc);
   return {
-    layout, members, filters, saved: same(doc.saved, doc.filters) ? filters : doc.saved,
+    layout, members, filters, start, view: doc.view && around(doc.view),
     known: [...new Set(doc.known!.map(move))], hidden: [...new Set(doc.hidden.map(move))],
   };
 }
@@ -112,24 +126,34 @@ export function forget(doc: Doc, id: string): Partial<Doc> {
 
 export function toView(name: string, model: Model, doc: Doc): View {
   // Only what matches the filters. Items kept from an earlier save leave when their view is saved again.
-  const { matched, boxes } = apply(model, doc.filters);
-  const mine = new Set(boxes.map((b) => b.box.id));
+  let matched: Set<string>, layout: Layout;
+  if (doc.diagram === "sequence") {
+    const asked = { start: doc.start!, depth: doc.depth, filters: doc.filters };
+    matched = sequence(model, asked).matched;
+    const seq = sequence(model, { ...asked, hidden: doc.hidden });
+    const places = columnPlaces(model, seq, seq.columns, doc.arranged ? doc.layout : {});
+    layout = Object.fromEntries([...places].map(([id, p]) => [id, { x: p.x, y: 0, width: p.width }]));
+  } else {
+    const all = apply(model, doc.filters), mine = new Set(all.boxes.map((b) => b.box.id));
+    matched = all.matched;
+    layout = Object.fromEntries(Object.entries(doc.layout).filter(([id]) => mine.has(id)));
+  }
   const classes = [...matched].filter((id) => model.items.get(id)!.kind === "class").sort();
   return {
-    format: "canopy-view", version: 1, name, diagram: doc.start ? "sequence" : "class",
+    format: "canopy-view", version: 1, name, diagram: doc.diagram,
     ...(model.graph.commit ? { commit: model.graph.commit } : {}),
     filters: doc.filters,
     known: [...matched].sort(),
     hidden: doc.hidden.filter((id) => model.items.has(id) || model.boxes.has(id)).sort(),
     members: Object.fromEntries(classes.map((id) => [id, memberKeys(id, model.boxes.get(id)!.members.map((m) => m.id)).sort()])),
-    layout: Object.fromEntries(Object.entries(doc.layout).filter(([id]) => mine.has(id)).sort(([a], [b]) => (a < b ? -1 : 1))),
-    ...(doc.start ? { start: doc.start, depth: doc.depth } : {}),
+    layout: Object.fromEntries(Object.entries(layout).sort(([a], [b]) => (a < b ? -1 : 1))),
+    ...(doc.diagram === "sequence" ? { start: doc.start!, depth: doc.depth } : {}),
   };
 }
 
 export function fromView(view: View): Doc {
   return {
-    filters: view.filters, saved: view.filters, hidden: view.hidden, layout: view.layout, arranged: true,
+    diagram: view.diagram, view, filters: view.filters, hidden: view.hidden, layout: view.layout, arranged: true,
     known: view.known, members: view.members ?? {}, start: view.start, depth: view.depth ?? 3,
   };
 }

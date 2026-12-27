@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
-import type { Model } from "./model";
+import { signature, type Model } from "./model";
 
 export interface Option { key: string; text: string; note: string }
 
@@ -70,6 +70,13 @@ export const itemOptions = (model: Model, kinds: string[]) => (query: string): O
 
 export const pathOptions = (paths: string[], note: string) => (query: string): Option[] =>
   ranked(paths, query, (p) => p, (p) => p).map((p) => ({ key: p, text: p, note }));
+
+/** Methods and functions with a body, which a sequence diagram can start from. */
+export const startOptions = (model: Model) => {
+  const starts = model.graph.items.filter((i) => model.graph.bodies[i.id]);
+  return (query: string): Option[] => ranked(starts, query, (i) => i.name, (i) => i.id)
+    .map((i) => ({ key: i.id, text: signature(i), note: i.owner ? model.items.get(i.owner)!.name : i.namespace || i.at[0]!.file }));
+};
 
 export const searchOptions = (model: Model) => {
   const items = itemOptions(model, ["class", "function"]), folders = pathOptions(model.folders, "folder");

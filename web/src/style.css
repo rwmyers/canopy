@@ -170,3 +170,45 @@ marker {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 12px; background: var(--new-ground); border-bottom: 1px solid var(--rule);
   & button { padding: 1px 9px; }
 }
+
+/* Sequence diagram */
+.switch { display: flex; & button { border-radius: 0; margin-left: -1px; &:first-child { border-radius: 5px 0 0 5px; } &:last-child { border-radius: 0 5px 5px 0; } &[aria-pressed=true] { background: var(--tint); border-color: var(--accent); z-index: 1; position: relative; } } }
+.number { display: flex; align-items: center; gap: 8px; margin-top: 8px; & input { width: 64px !important; } }
+.canvas:has(.sequence) { display: flex; flex-direction: column; }
+.sequence { flex: 1; min-height: 0; overflow: auto; }
+.columns { position: sticky; top: 0; z-index: 5; height: 64px; background: var(--ground); border-bottom: 1px solid var(--rule); min-width: 100%; }
+.column {
+  position: absolute; top: 8px; min-height: 46px; background: var(--box); border: 1px solid var(--wire); border-radius: 4px; cursor: grab; touch-action: none; user-select: none;
+  &.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  &.gone { opacity: .6; border-style: dashed; }
+  & .name { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 3px 10px; cursor: inherit; }
+  & small { display: block; font-size: 11px; line-height: 14px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  & strong { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & > .mark { position: absolute; top: -7px; right: 6px; }
+  & > .dismiss { position: absolute; bottom: 3px; right: 8px; }
+  & .edge { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: ew-resize; }
+  & .lost { display: flex; gap: 4px; align-items: center; padding: 2px 10px 4px; font: 12px var(--code); & s { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); } & .dismiss { border: 0; background: none; padding: 0 4px; } }
+}
+.steps { position: relative; }
+.shift { position: absolute; top: 0; & > svg { position: absolute; top: 0; overflow: visible; } }
+.lifeline { stroke: var(--faint); stroke-dasharray: 2 4; }
+.bar-now { fill: var(--box); stroke: var(--wire); }
+.sequence path.link { fill: none; stroke: var(--wire); stroke-width: 1.2; &.guessed { stroke-dasharray: 6 4; } &.unknown { stroke: var(--faint); } &.on { stroke: var(--accent); stroke-width: 2; } }
+.call {
+  position: absolute; z-index: 2; display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 4px; border: 0; border-radius: 3px; background: none; font: 12px/20px var(--code); text-align: left;
+  & span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--ground); padding: 0 2px; }
+  & i { color: var(--soft); }
+  &.across { justify-content: center; }
+  &.unknown { color: var(--soft); }
+  &:hover span, &.on span { background: var(--tint); }
+}
+.return { position: absolute; z-index: 2; max-width: 320px; font: 12px/20px var(--code); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--ground); padding: 0 3px; & b { font-weight: 600; } }
+.frame {
+  position: absolute; border: 1px solid var(--faint); border-radius: 3px; pointer-events: none; font: 12px/20px var(--code);
+  & > div { position: absolute; left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; }
+}
+.frame-name { z-index: 1; top: 0; padding: 0 8px; background: var(--panel); border-right: 1px solid var(--faint); border-bottom: 1px solid var(--faint); border-radius: 2px 0 4px 0; }
+.frame-part { width: 100%; padding: 0 8px; border-top: 1px dashed var(--faint); color: var(--soft); & span { background: var(--ground); } }
+.targets li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; align-items: center; & button:last-child:not(.go) { flex: none; padding: 1px 8px; } }
+.excerpt pre .here { background: var(--tint); }
+.chosen { gap: 8px; max-width: 100%; }

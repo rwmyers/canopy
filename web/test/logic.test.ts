@@ -119,7 +119,7 @@ describe("layout", () => {
 });
 
 test("undo and redo", () => {
-  const doc: Doc = { filters: {}, hidden: [], layout: {}, arranged: false, known: null, members: {}, depth: 3 };
+  const doc: Doc = { diagram: "class", view: null, filters: {}, hidden: [], layout: {}, arranged: false, known: null, members: {}, depth: 3 };
   let h: History = { past: [], now: doc, future: [] };
   h = step(h, { type: "set", change: { filters: { folders: ["src"] } } });
   h = step(h, { type: "amend", change: { layout: { a: { x: 1, y: 1 } } } });

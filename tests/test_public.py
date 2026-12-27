@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from canopy import facts, resolve
 from canopy.scan import scan
 
 PUBLIC = Path(os.environ.get("CANOPY_PUBLIC", "/nonexistent"))
@@ -57,3 +58,25 @@ def test_moved_and_rescanned(graph_of, tmp_path, name):
     scan(moved, tmp_path / "out", IGNORE[name])
     assert {p: p.lstat().st_mtime_ns for p in moved.rglob("*")} == before
     assert json.loads((tmp_path / "out/graph.json").read_text()) == graph_of(name)
+
+
+@pytest.mark.parametrize("name, least", [("InfiniTime", 1378), ("ripgrep", 3099)])
+def test_calls_through_an_object(monkeypatch, tmp_path, name, least):
+    """Counts `object.method()` calls whose method name exists in the project. The spec's own
+    count was 1,451 and 5,760, so close totals mean this counts the same thing."""
+    calls = Counter()
+    step = resolve.Body.step
+
+    def counting(body, raw):
+        out = step(body, raw)
+        if isinstance(raw, facts.CallStep) and isinstance(raw.call, facts.Call) and isinstance(raw.call.func, facts.Member):
+            names = vars(body.resolver).setdefault("names", {m.main.name for m in body.resolver.functions if m.owner})
+            if raw.call.func.name in names:
+                calls[out[0]["certainty"]] += 1
+        return out
+
+    monkeypatch.setattr(resolve.Body, "step", counting)
+    scan(PUBLIC / name, tmp_path / "out", IGNORE[name])
+    total = {"InfiniTime": 1451, "ripgrep": 5760}[name]
+    assert abs(calls.total() - total) < 0.01 * total
+    assert calls["certain"] + calls["guessed"] >= least

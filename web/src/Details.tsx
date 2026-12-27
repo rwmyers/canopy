@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type SourcePlace } from "./api";
 import type { Selection } from "./ClassDiagram";
 import { callsIn, signature, twin, type Edge, type Model } from "./model";
-import type { Filters, Item } from "./types";
+import type { CallStep, Filters, Item } from "./types";
 
 interface Props {
   model: Model;
@@ -10,6 +10,8 @@ interface Props {
   select: (s: Selection) => void;
   setNear: (near: Filters["near"]) => void;
   hide: (id: string) => void;
+  /** Opens the sequence diagram that starts there */
+  follow: (id: string) => void;
 }
 
 function describe(item: Item): string {
@@ -22,6 +24,7 @@ export function Details({ model, selected, ...rest }: Props) {
     const edge = model.edges.find((e) => e.id === selected.edge);
     return edge ? <EdgeDetails model={model} edge={edge} select={rest.select} /> : null;
   }
+  if ("call" in selected) return <CallDetails model={model} call={selected.call} caller={selected.caller} select={rest.select} follow={rest.follow} />;
   const item = model.items.get(selected.item);
   return item ? <ItemDetails key={item.id} model={model} item={item} {...rest} /> : null;
 }
@@ -44,14 +47,47 @@ function EdgeDetails({ model, edge, select }: { model: Model; edge: Edge; select
   );
 }
 
-function ItemDetails({ model, item, select, setNear, hide }: Omit<Props, "selected"> & { item: Item }) {
-  const [places, setPlaces] = useState<SourcePlace[] | null>(null);
-  const [problem, setProblem] = useState("");
+/** One call: where it's written, and every method it could reach. */
+function CallDetails({ model, call, caller, select, follow }: { model: Model; call: CallStep; caller: string } & Pick<Props, "select" | "follow">) {
+  const { places, problem } = useSource(caller);
+  const place = places?.find((p) => p.role === "definition" && p.line <= call.line && call.line < p.line + p.lines.length);
+  const from = place && Math.max(0, call.line - place.line - 3);
+  return (
+    <section>
+      <p className="what">{call.certainty} call</p>
+      <h2>{call.text}</h2>
+      {call.why && <p>Guessed: {call.why}.</p>}
+      {call.to.length ? (
+        <div className="links targets"><h3>{call.to.length > 1 ? "Possible targets" : call.certainty === "certain" ? "Target" : "Possible target"}</h3>
+          <ul>{call.to.map((id) => (
+            <li key={id} data-target={id}><ItemButton model={model} id={id} select={select} />
+              {model.graph.bodies[id] && <button onClick={() => follow(id)}>Start here</button>}</li>))}</ul></div>
+      ) : <p>Canopy found no target for this in the project. It may be a library call, a macro, or something syntax alone can’t tell.</p>}
+      <h3>Called from</h3>
+      <ItemButton model={model} id={caller} select={select} />
+      {problem && <p className="problem">{problem}</p>}
+      {place && <figure className="excerpt"><figcaption>{place.file}:{call.line}</figcaption>
+        <pre>{place.lines.slice(from, from! + 7).map((row, i) => {
+          const line = place.line + from! + i;
+          return <span key={i} data-line={line} className={line === call.line ? "here" : ""}>{row}{"\n"}</span>;
+        })}</pre>
+        {place.changed && <p className="problem">This file has changed since the scan, so the lines may be off.</p>}</figure>}
+    </section>
+  );
+}
+
+function useSource(id: string) {
+  const [found, setFound] = useState<{ id: string; places: SourcePlace[] | null; problem: string }>({ id, places: null, problem: "" });
   useEffect(() => {
     let live = true;
-    api.source(item.id).then((r) => live && setPlaces(r.places), (e: Error) => live && setProblem(e.message));
+    api.source(id).then((r) => live && setFound({ id, places: r.places, problem: "" }), (e: Error) => live && setFound({ id, places: null, problem: e.message }));
     return () => { live = false; };
-  }, [item.id]);
+  }, [id]);
+  return found.id === id ? found : { places: null, problem: "" };
+}
+
+function ItemDetails({ model, item, select, setNear, hide, follow }: Omit<Props, "selected"> & { item: Item }) {
+  const { places, problem } = useSource(item.id);
   const box = model.boxOf(item.id)!;
   const links = useMemo(() => {
     if (item.kind !== "class") return [];
@@ -75,6 +111,7 @@ function ItemDetails({ model, item, select, setNear, hide }: Omit<Props, "select
       <h2>{item.kind === "class" ? item.name : signature(item)}</h2>
       <p className="id">{item.id}</p>
       <div className="buttons">
+        {model.graph.bodies[item.id] && <button onClick={() => follow(item.id)}>Sequence from here</button>}
         <button onClick={() => setNear({ item: box.startsWith("functions:") ? item.id : box, steps: 1 })}>Show around {item.kind === "class" ? "this" : "its box"}</button>
         <button onClick={() => hide(item.id)}>Hide</button>
       </div>

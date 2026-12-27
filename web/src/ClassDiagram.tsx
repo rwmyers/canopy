@@ -7,9 +7,9 @@ import type { Shown } from "./filters";
 import { arrange, fit, SMALLEST, startSize, type Size } from "./layout";
 import { signature, type Edge } from "./model";
 import type { Doc } from "./history";
-import type { Item, Layout } from "./types";
+import type { CallStep, Item, Layout } from "./types";
 
-export type Selection = { item: string } | { edge: string } | null;
+export type Selection = { item: string } | { edge: string } | { call: CallStep; caller: string } | null;
 export interface Gone { id: string; title: string }
 type Mark = "new" | "gone" | undefined;
 
