@@ -169,6 +169,7 @@ class TypeDecl:
     namespace: str = ""
     owner: TypeDecl | None = None
     visibility: str | None = None
+    end: int = 0                           # last line
 
 
 @dataclass(eq=False)
@@ -178,6 +179,7 @@ class FieldDecl:
     line: int
     visibility: str = "public"
     type: Type | None = None
+    end: int = 0
 
 
 @dataclass
@@ -203,6 +205,7 @@ class FuncDecl:
     static: bool = False
     signature: tuple[str, ...] | None = None  # to match a declaration with its definition
     body: list | None = None
+    end: int = 0
 
 
 @dataclass

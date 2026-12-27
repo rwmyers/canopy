@@ -117,6 +117,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The last line. Left out if unknown."
+        },
         "role": {
           "enum": [
             "declaration",

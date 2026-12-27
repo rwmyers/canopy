@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from tree_sitter_language_pack import get_parser
 
 from .. import facts as f
-from ..syntax import child, count_errors, line, named, short, squeeze, text, until
+from ..syntax import child, count_errors, last_line, line, named, short, squeeze, text, until
 
 ANONYMOUS = "(anonymous)"
 CLASSES = {"class_specifier": "class", "struct_specifier": "struct", "union_specifier": "union",
@@ -304,7 +304,7 @@ class Reader:
         if "::" in name:  # class Outer::Inner { ... }
             name = name.rpartition("::")[2]
         decl = f.TypeDecl(full, name, form, line(named_by or node), scope.namespace, scope.owner,
-                          visibility if scope.owner else None)
+                          visibility if scope.owner else None, last_line(node))
         self.out.types.append(decl)
         inner = replace(scope.inside(full.removeprefix("::".join(scope.names)).removeprefix("::")), owner=decl)
         bases = child(node, "base_class_clause")
@@ -316,7 +316,7 @@ class Reader:
             for item in named(body):
                 if item.type == "enumerator":
                     self.out.fields.append(f.FieldDecl(
-                        decl, text(item.child_by_field_name("name")), line(item)))
+                        decl, text(item.child_by_field_name("name")), line(item), end=last_line(item)))
         else:
             self.declarations(body, inner, "private" if form == "class" else "public")
         return decl
@@ -351,7 +351,8 @@ class Reader:
         if scope.owner is not None:
             if name.type in ("field_identifier", "identifier"):
                 self.out.fields.append(f.FieldDecl(
-                    scope.owner, text(name), line(name), visibility or "public", kind))
+                    scope.owner, text(name), line(name), visibility or "public", kind,
+                    last_line(node)))
         elif name.type == "identifier":
             self.out.variables["::".join([*scope.names, text(name)])] = kind
 
@@ -407,7 +408,7 @@ class Reader:
             virtual="virtual" in words or bool(endings), abstract=pure,
             static="static" in words and scope.owner is not None,
             signature=tuple(self.signature(p.type) for p in params),
-            body=self.body(node, body, inner) if body else None))
+            body=self.body(node, body, inner) if body else None, end=last_line(node)))
 
     def params(self, head, scope: Scope) -> list[f.Param]:
         out = []

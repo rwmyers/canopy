@@ -43,6 +43,20 @@ def test_every_id_in_the_graph_exists(checkout, tmp_path, name):
     assert set(graph["bodies"]) <= known
 
 
+@pytest.mark.parametrize("name", SAMPLES)
+def test_end_lines_close_what_the_start_lines_open(checkout, tmp_path, name):
+    folder = checkout(name, "v1")
+    for item in scan(folder, tmp_path / "out")["items"]:
+        for place in item["at"]:
+            rows = (folder / place["file"]).read_text().splitlines()[place["line"] - 1:place["end"]]
+            code = "\n".join(rows)
+            if item["name"] not in ("Temperature", "Stop"):  # these share a line with their enum
+                assert code.count("{") == code.count("}"), f"{item['id']}\n{code}"
+            assert rows[-1].rstrip()[-1] in "};,", f"{item['id']}\n{code}"
+            if item["kind"] == "class":
+                assert len(rows) == 1 or rows[-1].strip() in ("}", "};"), f"{item['id']}\n{code}"
+
+
 def test_the_spec_example_is_part_of_the_firmware_graph(checkout, tmp_path):
     """The spec's example is this sample with a few classes left out."""
     graph = scan(checkout("canopy-sample-firmware", "v1"), tmp_path / "out")
@@ -50,7 +64,8 @@ def test_the_spec_example_is_part_of_the_firmware_graph(checkout, tmp_path):
     for wanted in GRAPH["items"]:
         found = items[wanted["id"]]
         assert {k: found[k] for k in wanted if k != "at"} == {k: v for k, v in wanted.items() if k != "at"}
-        assert all(place in found["at"] for place in wanted["at"])
+        places = [{k: v for k, v in p.items() if k != "end"} for p in found["at"]]
+        assert all(place in places for place in wanted["at"])
     assert all(link in graph["links"] for link in GRAPH["links"])
     (wanted, ), (found, ) = GRAPH["bodies"].values(), [graph["bodies"][k] for k in GRAPH["bodies"]]
     found[0]["then"][0]["to"].remove("cpp:app::RelayHeater::on()")  # the subclass the example leaves out

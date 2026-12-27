@@ -470,13 +470,14 @@ class Resolver:
                 **({"owner": entry.owner.id} if entry.owner else {}),
                 **({"namespace": decl.namespace} if decl.namespace else {}),
                 **({"visibility": decl.visibility} if decl.visibility else {}),
-                "at": [{"file": entry.file, "line": decl.line, "role": "definition"}]}
+                "at": [{"file": entry.file, "line": decl.line, "end": max(decl.line, decl.end), "role": "definition"}]}
             for item in entry.fields:
                 yield {
                     "id": item.id, "kind": "field", "name": item.decl.name, "owner": entry.id,
                     "visibility": item.decl.visibility,
                     **({"type": self.type_json(item.decl.type, entry, item.file)} if item.decl.type else {}),
-                    "at": [{"file": item.file, "line": item.decl.line, "role": "definition"}]}
+                    "at": [{"file": item.file, "line": item.decl.line,
+                            "end": max(item.decl.line, item.decl.end), "role": "definition"}]}
             for method in entry.methods:
                 yield self.function_json(method)
         for function in sorted((x for x in self.functions if not x.owner), key=lambda x: x.id):
@@ -501,7 +502,7 @@ class Resolver:
                         "type": self.type_json(p.type, entry.owner, path) if p.type else {"text": "?"}}
                        for p in decl.params],
             **({"returns": self.type_json(returns, entry.owner, path)} if returns else {}),
-            "at": [{"file": file, "line": d.line, "role": d.role} for file, d in entry.places]}
+            "at": [{"file": file, "line": d.line, "end": max(d.line, d.end), "role": d.role} for file, d in entry.places]}
 
 
 class Body:

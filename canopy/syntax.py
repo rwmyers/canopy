@@ -17,6 +17,12 @@ def line(node) -> int:
     return node.start_point[0] + 1
 
 
+def last_line(node) -> int:
+    # A node that ends in a line break stops at the start of the next line
+    row, column = node.end_point
+    return row + (1 if column else 0)
+
+
 def named(node) -> list:
     return [c for c in node.named_children if not c.is_extra]
 

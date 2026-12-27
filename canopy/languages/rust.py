@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 from tree_sitter_language_pack import get_parser
 
 from .. import facts as f
-from ..syntax import child, count_errors, line, named, short, squeeze, text, until
+from ..syntax import child, count_errors, last_line, line, named, short, squeeze, text, until
 
 TYPES = {"struct_item": "struct", "enum_item": "enum", "trait_item": "trait", "union_item": "union"}
 # Smart pointers, which pass method calls on to what they hold
@@ -217,7 +217,8 @@ class Reader:
         form = TYPES[node.type]
         name = text(node.child_by_field_name("name"))
         decl = f.TypeDecl(f"{scope.names or scope.module}::{name}", name, form,
-                          line(node.child_by_field_name("name")), scope.module, None, self.visibility(node))
+                          line(node.child_by_field_name("name")), scope.module, None, self.visibility(node),
+                          last_line(node))
         self.out.types.append(decl)
         inner = replace(self.with_generics(node, scope), owner=decl)
         body = node.child_by_field_name("body")
@@ -239,21 +240,22 @@ class Reader:
                                          squeeze(text(inside))),
                                   parts=tuple(self.type(c, inner) for c in nodes))
                 name_node = item.child_by_field_name("name")
-                self.out.fields.append(f.FieldDecl(decl, text(name_node), line(name_node), "public", kind))
+                self.out.fields.append(f.FieldDecl(decl, text(name_node), line(name_node), "public", kind, last_line(item)))
         elif body is not None and body.type == "field_declaration_list":
             for item in named(body):
                 if item.type == "field_declaration":
                     name_node = item.child_by_field_name("name")
                     self.out.fields.append(f.FieldDecl(
                         decl, text(name_node), line(name_node), self.visibility(item),
-                        self.type(item.child_by_field_name("type"), inner)))
+                        self.type(item.child_by_field_name("type"), inner), last_line(item)))
         elif body is not None:  # struct Name(A, pub B);
             public, count = "private", 0
             for item in named(body):
                 if item.type == "visibility_modifier":
                     public = "public"
                 elif item.type != "attribute_item":
-                    self.out.fields.append(f.FieldDecl(decl, str(count), line(item), public, self.type(item, inner)))
+                    self.out.fields.append(f.FieldDecl(decl, str(count), line(item), public, self.type(item, inner),
+                                                       last_line(item)))
                     public, count = "private", count + 1
 
     def impl(self, node, scope: Scope):
@@ -296,7 +298,7 @@ class Reader:
             returns=self.type(returns, inner) if returns else None,
             visibility="public" if in_trait or trait else self.visibility(node),
             virtual=in_trait and has_self, abstract=in_trait and body is None,
-            static=method and not has_self)
+            static=method and not has_self, end=last_line(node))
         if body:
             # What's declared inside the function belongs to it, not to the type around it
             inside = replace(inner, names=f"{around}::{text(name)}")
