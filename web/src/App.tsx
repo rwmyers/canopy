@@ -1,15 +1,17 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
-import { api } from "./api";
+import { api, type Saved } from "./api";
 import { ClassDiagram, type Selection } from "./ClassDiagram";
 import { Details } from "./Details";
-import { apply, hasScope, START, tags, tidy } from "./filters";
+import { hasScope, START, tags, tidy } from "./filters";
 import { FilterPanel } from "./FilterPanel";
 import { step, type Doc } from "./history";
 import { arrange, startSize } from "./layout";
 import { Model } from "./model";
 import { Picker, searchOptions, type Option } from "./Picker";
-import type { Filters } from "./types";
+import type { Filters, View } from "./types";
+import { ViewMenu } from "./ViewMenu";
+import { carryOver, changes, forget, fromView, show, titleOf, toView } from "./views";
 
 export const FRESH: Doc = { filters: START, hidden: [], layout: {}, arranged: false, known: null, members: {}, depth: 3 };
 const SMALL = 60, MANY = 150;
@@ -49,7 +51,34 @@ function Workspace({ model }: { model: Model }) {
   const amend = useCallback((c: Partial<Doc>) => change({ type: "amend", change: c }), []);
   const setFilters = useCallback((filters: Filters) => commit({ filters: tidy(filters) }), [commit]);
 
-  const shown = useMemo(() => apply(model, doc.filters, doc.hidden), [model, doc.filters, doc.hidden]);
+  const shown = useMemo(() => show(model, doc), [model, doc.filters, doc.hidden, doc.known, doc.saved]);
+  const [refused, setRefused] = useState<Set<string>>(new Set());
+  const since = useMemo(() => changes(model, doc, shown.matched, refused), [model, doc, shown.matched, refused]);
+
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const [view, setView] = useState<View | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => { api.views().then((r) => setSaved(r.views), (e: Error) => setProblem(e.message)); }, []);
+  const openView = (v: View) => {
+    change({ type: "open", doc: fromView(v) });
+    setView(v); setRefused(new Set()); setDrawMany(true); select(null); setFocus((n) => n + 1);
+  };
+  const saveView = async (name: string) => {
+    const made = toView(name, model, doc);
+    setSaved((await api.saveView(made)).views);
+    setView(made);
+    change({ type: "saved", change: { known: made.known, members: made.members!, saved: made.filters } });
+  };
+  const deleteView = async (name: string) => {
+    setSaved((await api.deleteView(name)).views);
+    if (view?.name === name) setView(null);
+  };
+  const edited = useMemo(() => {
+    if (!view) return false;
+    const now = toView(view.name, model, doc);
+    return JSON.stringify([now.filters, now.hidden, now.layout, now.start, now.depth]) !==
+      JSON.stringify([view.filters, view.hidden, view.layout, view.start, view.depth]);
+  }, [view, model, doc]);
   const search = useMemo(() => searchOptions(model), [model]);
   const bad = model.graph.files.filter((f) => f.parse_errors);
 
@@ -80,9 +109,9 @@ function Workspace({ model }: { model: Model }) {
     setFocus((n) => n + 1);
   };
   const hide = (id: string) => { commit({ hidden: [...doc.hidden, id] }); select(null); };
-  const nothing = useCallback(() => false, []);
-  const noGone = useMemo(() => [], []);
-  const dismiss = useCallback(() => {}, []);
+  const isNew = useCallback((id: string) => since.fresh.has(id), [since.fresh]);
+  const dismiss = useCallback((id: string) => commit(forget(doc, id)), [commit, doc]);
+  const lost = [...since.goneMembers.values()].flat().length + since.goneBoxes.length;
 
   const active = tags(doc.filters, model);
   const scoped = hasScope(doc.filters) || everything || doc.arranged;
@@ -92,6 +121,8 @@ function Workspace({ model }: { model: Model }) {
       <header className="bar">
         <h1>{model.graph.project}{model.graph.commit && <small>{model.graph.commit}</small>}</h1>
         <Picker label="Find a class, function or folder" placeholder="Find a class, function or folder" options={search} onPick={goTo} />
+        <ViewMenu saved={saved} current={view?.name ?? null} edited={edited} canSave={scoped && boxes > 0}
+          onOpen={openView} onSave={saveView} onDelete={deleteView} />
         <div className="buttons">
           <button onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">Undo</button>
           <button onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -109,6 +140,20 @@ function Workspace({ model }: { model: Model }) {
           {active.length > 1 && <button className="clear" onClick={() => setFilters({})}>Clear all</button>}
           <span className="count" role="status">{scoped ? `${boxes} ${boxes === 1 ? "box" : "boxes"}` : ""}</span>
         </div>
+        {problem && <div className="notice" role="alert">{problem}<button onClick={() => setProblem("")}>Close</button></div>}
+        {(since.fresh.size > 0 || lost > 0 || since.strayed.length > 0) && (
+          <div className="notice" role="status">
+            Since this view was saved{view?.commit && view.commit !== model.graph.commit ? ` at ${view.commit}` : ""}: {since.fresh.size} new, {lost} gone
+            {since.strayed.length > 0 && `, ${since.strayed.length} no longer match the filters`}. Saving again clears the marks.
+          </div>
+        )}
+        {since.renames.map((r) => (
+          <div className="notice rename" key={r.from}>
+            <span><b>{titleOf(r.from)}</b> may now be <b>{model.items.get(r.to)!.name}</b>{titleOf(r.from) === model.items.get(r.to)!.name && ` in ${model.items.get(r.to)!.at[0]!.file}`}. {r.same} of {r.of} members match.</span>
+            <button onClick={() => commit(carryOver(model, doc, r))}>Same class, keep its place</button>
+            <button onClick={() => setRefused(new Set([...refused, `${r.from} ${r.to}`]))}>Not the same</button>
+          </div>
+        ))}
         <div className="canvas">
           {!scoped ? (
             <div className="start">
@@ -126,10 +171,10 @@ function Workspace({ model }: { model: Model }) {
               <p>That’s too many to read. Add a filter on the left, or look around one class.</p>
               <button className="go" onClick={() => setDrawMany(true)}>Draw them anyway</button>
             </div>
-          ) : boxes === 0 ? (
+          ) : boxes === 0 && !since.goneBoxes.length ? (
             <div className="start"><h2>Nothing matches these filters</h2><p>Remove one of the tags above, or undo.</p></div>
           ) : (
-            <ClassDiagram shown={shown} doc={doc} gone={noGone} isNew={nothing} selected={selected} select={select}
+            <ClassDiagram shown={shown} doc={doc} gone={since.goneBoxes} lost={since.goneMembers} isNew={isNew} selected={selected} select={select}
               commit={commit} amend={amend} dismiss={dismiss} focus={focus} />
           )}
         </div>

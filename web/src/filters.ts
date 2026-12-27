@@ -51,7 +51,7 @@ export function within(edges: Edge[], start: string, steps: number): Set<string>
   return found;
 }
 
-export function apply(model: Model, filters: Filters, hidden: Iterable<string> = []): Shown {
+export function apply(model: Model, filters: Filters, hidden: Iterable<string> = [], keep?: Set<string>): Shown {
   const edges = allowedEdges(model, filters);
   const byName = nameTest(filters.name);
   const kinds = filters.kinds ? new Set(filters.kinds) : null;
@@ -66,24 +66,33 @@ export function apply(model: Model, filters: Filters, hidden: Iterable<string> =
   const outside: Box[] = [];
   const hide = new Set(hidden);
   for (const box of model.boxes.values()) {
-    if (close && !close.has(box.id)) continue;
-    if (box.kind === "external") { outside.push(box); continue; }
-    if (filters.folders?.length && !under(box.file!, filters.folders, "/")) continue;
-    if (filters.languages?.length && !filters.languages.includes(box.language!)) continue;
+    // An open view keeps showing what it was saved with, even if that no longer matches
+    const kept = keep ? box.members.filter((m) => keep.has(m.id)) : [];
+    const keepsBox = kept.length > 0 || !!keep?.has(box.id);
+    const { fits, members } = match(box);
+    if (fits) matched.add(box.id);
+    for (const m of members) matched.add(m.id);
+    if (box.kind === "external") { if (!close || close.has(box.id)) outside.push(box); continue; }
+    if (!fits && !members.length && !keepsBox) continue;
+    const all = kept.length ? box.members.filter((m) => members.includes(m) || keep!.has(m.id)) : members;
+    if (!hide.has(box.id)) boxes.push({ box, members: all.filter((m) => !hide.has(m.id)) });
+  }
+  function match(box: Box): { fits: boolean; members: Item[] } {
+    const none = { fits: false, members: [] };
+    if (close && !close.has(box.id)) return none;
+    if (box.kind === "external") return none;
+    if (filters.folders?.length && !under(box.file!, filters.folders, "/")) return none;
+    if (filters.languages?.length && !filters.languages.includes(box.language!)) return none;
     const spaces = filters.namespaces;
     const inSpace = (item: Item) => !spaces?.length || under(item.namespace ?? "", spaces, "::");
-    if (box.item && !inSpace(box.item)) continue;
-
-    const classNamed = !!box.item && (!byName || byName(box.item));
-    const classFits = !!box.item && classNamed && kindAndVisibility(box.item);
-    const members = box.members.filter((m) =>
-      kindAndVisibility(m) && (box.item || inSpace(m)) && (classNamed || !byName || byName(m)));
+    if (box.item && !inSpace(box.item)) return none;
     // A type hidden by visibility takes its members along
-    if (box.item && filters.visibility && box.item.visibility && !filters.visibility.includes(box.item.visibility)) continue;
-    if (!classFits && !members.length) continue;
-    if (classFits) matched.add(box.id);
-    for (const m of members) matched.add(m.id);
-    if (!hide.has(box.id)) boxes.push({ box, members: members.filter((m) => !hide.has(m.id)) });
+    if (box.item?.visibility && filters.visibility && !filters.visibility.includes(box.item.visibility)) return none;
+    const named = !!box.item && (!byName || byName(box.item));
+    return {
+      fits: !!box.item && named && kindAndVisibility(box.item),
+      members: box.members.filter((m) => kindAndVisibility(m) && (box.item || inSpace(m)) && (named || !byName || byName(m))),
+    };
   }
   const seen = new Set(boxes.map((b) => b.box.id));
   // Types from outside the project have no folder or namespace. They show if something shown links to them.

@@ -118,6 +118,7 @@ i { font-style: normal; }
 }
 .mark { flex: none; font: 600 11px/16px system-ui, sans-serif; padding: 0 5px; border-radius: 3px; &.new { background: var(--new-ground); color: var(--new); } &.gone { background: var(--bad); color: var(--panel); } }
 .dismiss { font-size: 12px; padding: 0 8px; }
+.member.lost { opacity: .6; & span { text-decoration: line-through; } & .dismiss { border: 0; background: none; padding: 0 4px; line-height: 20px; } }
 .markers { position: absolute; width: 0; height: 0; }
 marker {
   color: var(--wire); &.on { color: var(--accent); } &.unknown { color: var(--faint); }
@@ -153,3 +154,19 @@ marker {
 }
 @media (max-width: 1000px) { .app { grid-template-columns: 210px minmax(0, 1fr) 270px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Saved views */
+.views { position: relative; }
+.views > button { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 320px; display: grid; gap: 10px; padding: 12px;
+  background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 8px 24px #0003;
+  & li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+  & li .go { flex: 1; }
+  & form { display: flex; gap: 6px; & button { flex: none; } }
+  & .current .go { font-weight: 600; }
+}
+.notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 12px; background: var(--new-ground); border-bottom: 1px solid var(--rule);
+  & button { padding: 1px 9px; }
+}

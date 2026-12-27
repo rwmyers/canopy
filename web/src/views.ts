@@ -1,0 +1,135 @@
+import { apply, type Shown } from "./filters";
+import type { Doc } from "./history";
+import { languageOf, type Model } from "./model";
+import type { Filters, Layout, View } from "./types";
+
+/** What changed in the code since a view was saved. */
+export interface Changes {
+  /** Match the filters now, and weren't there when the view was saved */
+  fresh: Set<string>;
+  /** Boxes whose class or function is no longer in the graph */
+  goneBoxes: { id: string; title: string }[];
+  /** Class id -> its members that are no longer in the graph */
+  goneMembers: Map<string, string[]>;
+  /** Still in the graph, but no longer match the filters */
+  strayed: string[];
+  renames: Rename[];
+}
+export interface Rename { from: string; to: string; same: number; of: number }
+
+export const NO_CHANGES: Changes = { fresh: new Set(), goneBoxes: [], goneMembers: new Map(), strayed: [], renames: [] };
+
+/** The last part of a full name, without parameter types. Also works for an id that's no longer in the graph. */
+export function titleOf(id: string): string {
+  const full = id.slice(id.indexOf(":") + 1).replace(/ \[[^\]]*\]$/, "");
+  const parts = full.split("(anonymous)").pop()!.split("(")[0]!.split("::");
+  return parts.pop() || full;
+}
+
+/** A class's members, without the class's own name, so a renamed class still has the same ones. */
+export const memberKeys = (owner: string, members: string[]) => {
+  const own = titleOf(owner);
+  return members.map((m) => m.slice(owner.length + 2).replace(new RegExp(`(^|[^\\w])${own.replace(/[^\w]/g, "\\$&")}(?!\\w)`, "g"), "$1@"));
+};
+
+const same = (a: Filters | null | undefined, b: Filters) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The diagram, plus what an open view remembers for as long as its filters are the saved ones. */
+export function show(model: Model, doc: Doc): Shown {
+  const keep = doc.known && same(doc.saved, doc.filters) ? new Set(doc.known) : undefined;
+  return apply(model, doc.filters, doc.hidden, keep);
+}
+
+export function changes(model: Model, doc: Doc, matched: Set<string>, refused: Set<string>): Changes {
+  if (!doc.known) return NO_CHANGES;
+  const known = new Set(doc.known);
+  const fresh = new Set([...matched].filter((id) => !known.has(id)));
+  const gone = doc.known.filter((id) => !model.items.has(id));
+  const goneMembers = new Map<string, string[]>(), goneBoxes: Changes["goneBoxes"] = [];
+  const owners = [...new Set([...gone, ...doc.known.filter((id) => model.items.get(id)?.kind === "class")])].sort((a, b) => b.length - a.length);
+  for (const id of gone) {
+    const owner = owners.find((o) => o !== id && id.startsWith(`${o}::`));
+    if (!owner || doc.layout[id]) goneBoxes.push({ id, title: titleOf(id) });
+    else if (model.items.has(owner)) goneMembers.set(owner, [...(goneMembers.get(owner) ?? []), id]);
+    // The rest are members of a class that's gone too, and its box stands for them
+  }
+  const strayed = same(doc.saved, doc.filters) ? doc.known.filter((id) => model.items.has(id) && !matched.has(id)) : [];
+  // If the class the view is built around is gone, nothing matches. Look for its new name everywhere then.
+  const lost = doc.filters.near && !model.items.has(doc.filters.near.item);
+  const candidates = lost
+    ? [...model.boxes.values()].filter((b) => b.kind === "class" && !known.has(b.id)).map((b) => b.id)
+    : [...fresh].filter((id) => model.items.get(id)!.kind === "class");
+  return { fresh, goneBoxes, goneMembers, strayed, renames: findRenames(model, doc, goneBoxes.map((g) => g.id), candidates, refused) };
+}
+
+/** Pairs a gone class with a new one if most of their members match. */
+function findRenames(model: Model, doc: Doc, gone: string[], fresh: string[], refused: Set<string>): Rename[] {
+  const pairs: Rename[] = [];
+  for (const from of gone) {
+    const before = new Set(doc.members[from] ?? []);
+    if (!before.size) continue;
+    for (const to of fresh) {
+      if (languageOf(from) !== languageOf(to) || refused.has(`${from} ${to}`)) continue;
+      const after = new Set(memberKeys(to, model.boxes.get(to)!.members.map((m) => m.id)));
+      const shared = [...before].filter((m) => after.has(m)).length, of = Math.max(before.size, after.size);
+      if (shared / of > 0.5) pairs.push({ from, to, same: shared, of });
+    }
+  }
+  pairs.sort((a, b) => b.same / b.of - a.same / a.of || Number(titleOf(b.from) === titleOf(b.to)) - Number(titleOf(a.from) === titleOf(a.to))
+    || b.same - a.same || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  const used = new Set<string>();
+  return pairs.filter((p) => !used.has(p.from) && !used.has(p.to) && used.add(p.from) && used.add(p.to));
+}
+
+/** Treats a gone class as the same one as a new class: the new one takes over its place. */
+export function carryOver(model: Model, doc: Doc, { from, to }: Rename): Partial<Doc> {
+  const now = model.boxes.get(to)!.members.map((m) => m.id);
+  const newIds = new Map(memberKeys(to, now).map((key, i) => [key, now[i]!]));
+  const move = (id: string) => {
+    if (id === from) return to;
+    if (!id.startsWith(`${from}::`)) return id;
+    return newIds.get(memberKeys(from, [id])[0]!) ?? to + id.slice(from.length);
+  };
+  const layout: Layout = {};
+  for (const [id, rect] of Object.entries(doc.layout)) if (id !== to) layout[move(id)] = rect;
+  const members = Object.fromEntries(Object.entries(doc.members).map(([id, m]) => [move(id), m]));
+  const filters = doc.filters.near?.item === from ? { ...doc.filters, near: { ...doc.filters.near, item: to } } : doc.filters;
+  return {
+    layout, members, filters, saved: same(doc.saved, doc.filters) ? filters : doc.saved,
+    known: [...new Set(doc.known!.map(move))], hidden: [...new Set(doc.hidden.map(move))],
+  };
+}
+
+/** Forgets something that's gone, and what belonged to it. */
+export function forget(doc: Doc, id: string): Partial<Doc> {
+  const mine = (x: string) => x === id || x.startsWith(`${id}::`);
+  return {
+    known: doc.known!.filter((x) => !mine(x) || (x !== id && doc.layout[x])),
+    layout: Object.fromEntries(Object.entries(doc.layout).filter(([x]) => x !== id)),
+    members: Object.fromEntries(Object.entries(doc.members).filter(([x]) => x !== id)),
+  };
+}
+
+export function toView(name: string, model: Model, doc: Doc): View {
+  // Only what matches the filters. Items kept from an earlier save leave when their view is saved again.
+  const { matched, boxes } = apply(model, doc.filters);
+  const mine = new Set(boxes.map((b) => b.box.id));
+  const classes = [...matched].filter((id) => model.items.get(id)!.kind === "class").sort();
+  return {
+    format: "canopy-view", version: 1, name, diagram: doc.start ? "sequence" : "class",
+    ...(model.graph.commit ? { commit: model.graph.commit } : {}),
+    filters: doc.filters,
+    known: [...matched].sort(),
+    hidden: doc.hidden.filter((id) => model.items.has(id) || model.boxes.has(id)).sort(),
+    members: Object.fromEntries(classes.map((id) => [id, memberKeys(id, model.boxes.get(id)!.members.map((m) => m.id)).sort()])),
+    layout: Object.fromEntries(Object.entries(doc.layout).filter(([id]) => mine.has(id)).sort(([a], [b]) => (a < b ? -1 : 1))),
+    ...(doc.start ? { start: doc.start, depth: doc.depth } : {}),
+  };
+}
+
+export function fromView(view: View): Doc {
+  return {
+    filters: view.filters, saved: view.filters, hidden: view.hidden, layout: view.layout, arranged: true,
+    known: view.known, members: view.members ?? {}, start: view.start, depth: view.depth ?? 3,
+  };
+}

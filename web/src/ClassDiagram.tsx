@@ -15,6 +15,7 @@ type Mark = "new" | "gone" | undefined;
 
 interface BoxData extends Record<string, unknown> {
   shown?: Shown["boxes"][number];
+  lost: string[];
   title: string;
   mark: Mark;
   fresh: Set<string>;
@@ -47,7 +48,7 @@ function Member({ item, fresh }: { item: Item; fresh: boolean }) {
 
 const BoxView = memo(function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
   const { select, resized, dismiss } = useContext(Acts);
-  const { shown, title, mark, fresh } = data;
+  const { shown, title, mark, fresh, lost } = data;
   const fields = shown?.members.filter((m) => m.kind === "field") ?? [];
   const others = shown?.members.filter((m) => m.kind !== "field") ?? [];
   const list = (items: Item[]) => items.length > 0 && (
@@ -65,7 +66,13 @@ const BoxView = memo(function BoxView({ id, data, selected }: NodeProps<BoxNode>
         {mark && <em className={`mark ${mark}`}>{mark}</em>}
         {mark === "gone" && <button className="dismiss nodrag" onClick={() => dismiss(id)}>Dismiss</button>}
       </header>
-      {(fields.length > 0 || others.length > 0) && <div className="scroll nowheel">{list(fields)}{list(others)}</div>}
+      {(fields.length > 0 || others.length > 0 || lost.length > 0) && (
+        <div className="scroll nowheel">
+          {list(fields)}{list(others)}
+          {lost.length > 0 && <div className="members">{lost.map((m) => (
+            <div className="member lost" key={m} title={m} data-gone={m}><i> </i><span>{m.slice(id.length + 2)}</span><em className="mark gone">gone</em>
+              <button className="dismiss nodrag" aria-label={`Dismiss ${m.slice(id.length + 2)}`} onClick={() => dismiss(m)}>×</button></div>))}</div>}
+        </div>)}
     </div>
   );
 });
@@ -145,6 +152,7 @@ interface Props {
   shown: Shown;
   doc: Doc;
   gone: Gone[];
+  lost: Map<string, string[]>;
   isNew: (id: string) => boolean;
   selected: Selection;
   select: (s: Selection) => void;
@@ -157,7 +165,7 @@ interface Props {
   focus: number;
 }
 
-export function ClassDiagram({ shown, doc, gone, isNew, selected, select, commit, amend, dismiss, focus }: Props) {
+export function ClassDiagram({ shown, doc, gone, lost, isNew, selected, select, commit, amend, dismiss, focus }: Props) {
   const flow = useReactFlow();
   const [nodes, setNodes] = useState<BoxNode[]>([]);
   const sizes = useMemo(() => new Map<string, Size>(shown.boxes.map((b) => [b.box.id, startSize(b, shown.boxes.length)])), [shown]);
@@ -169,7 +177,7 @@ export function ClassDiagram({ shown, doc, gone, isNew, selected, select, commit
   const asked = useRef(0);
   const last = useRef("");
   useEffect(() => {
-    const missing = [...sizes.keys()].some((id) => !now.current.layout[id]);
+    const missing = [...sizes.keys(), ...gone.map((g) => g.id)].some((id) => !now.current.layout[id]);
     if (last.current === key && !missing) return;
     last.current = key;
     if (now.current.arranged) {
@@ -186,7 +194,7 @@ export function ClassDiagram({ shown, doc, gone, isNew, selected, select, commit
       amend({ layout: { ...now.current.layout, ...layout } });
       requestAnimationFrame(() => requestAnimationFrame(() => void flow.fitView({ padding: 0.08, maxZoom: 1, duration: 200 })));
     });
-  }, [key, doc.layout, doc.arranged]);
+  }, [key, doc.layout, doc.arranged, gone]);
 
   useEffect(() => {
     if (focus) requestAnimationFrame(() => requestAnimationFrame(() => void flow.fitView({ padding: 0.08, maxZoom: 1, duration: 200 })));
@@ -206,21 +214,21 @@ export function ClassDiagram({ shown, doc, gone, isNew, selected, select, commit
       made.push({
         id: b.box.id, type: "box", position: { x: rect.x, y: rect.y }, width: rect.width ?? size.width, height: rect.height ?? size.height,
         selected: b.box.id === chosenBox, dragHandle: "header",
-        data: { shown: b, title: b.box.title, mark: b.box.item && isNew(b.box.id) ? "new" : undefined, fresh },
+        data: { shown: b, lost: lost.get(b.box.id) ?? [], title: b.box.title, mark: b.box.item && isNew(b.box.id) ? "new" : undefined, fresh },
       });
     }
     for (const g of gone) {
       const rect = doc.layout[g.id];
       if (rect) made.push({
         id: g.id, type: "box", position: { x: rect.x, y: rect.y }, width: rect.width ?? 200, height: rect.height ?? 60,
-        dragHandle: "header", data: { title: g.title, mark: "gone", fresh },
+        dragHandle: "header", data: { lost: [], title: g.title, mark: "gone", fresh },
       });
     }
     setNodes((old) => {
       const selectedNow = new Set(old.filter((n) => n.selected).map((n) => n.id));
       return made.map((n) => ({ ...n, selected: n.selected || (!chosenBox && selectedNow.has(n.id)) }));
     });
-  }, [shown, doc.layout, gone, isNew, chosenBox, sizes]);
+  }, [shown, doc.layout, gone, lost, isNew, chosenBox, sizes]);
 
   const edges = useMemo<LinkEdge[]>(() => {
     const pairs = new Map<string, Edge[]>();
