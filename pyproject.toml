@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "canopy"
+version = "0.1.0"
+description = "Class and sequence diagrams from a syntax-only scan of a codebase"
+requires-python = ">=3.11"
+dependencies = [
+  "tree-sitter-language-pack==0.13.0",
+  "jsonschema>=4.26,<5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9"]
+
+[tool.setuptools.packages.find]
+include = ["canopy*"]
+
+[tool.setuptools.package-data]
+canopy = ["schemas/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

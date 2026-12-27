@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "canopy saved view, version 1",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "name",
+    "diagram",
+    "filters",
+    "known",
+    "hidden",
+    "layout"
+  ],
+  "properties": {
+    "format": {
+      "const": "canopy-view"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "diagram": {
+      "enum": [
+        "class",
+        "sequence"
+      ]
+    },
+    "filters": {
+      "$ref": "#/$defs/filters"
+    },
+    "known": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "uniqueItems": true
+    },
+    "hidden": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "commit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "start": {
+      "$ref": "#/$defs/id",
+      "description": "Sequence diagrams: the starting method"
+    },
+    "depth": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "diagram": {
+        "const": "sequence"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "start",
+      "depth"
+    ]
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+:.+",
+      "description": "language:full name(parameter types). Never holds a line number."
+    },
+    "filters": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "name": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pattern": {
+              "type": "boolean",
+              "description": "true: text is a regular expression"
+            }
+          },
+          "additionalProperties": false
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "class",
+              "function",
+              "field",
+              "method"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "visibility": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "public",
+              "protected",
+              "private"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "hide_links": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "inherits",
+              "implements",
+              "uses",
+              "calls"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "hide_certainty": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "certain",
+              "guessed",
+              "unknown"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "near": {
+          "type": "object",
+          "required": [
+            "item",
+            "steps"
+          ],
+          "properties": {
+            "item": {
+              "$ref": "#/$defs/id"
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
