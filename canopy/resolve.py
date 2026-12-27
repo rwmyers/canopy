@@ -267,10 +267,12 @@ class Resolver:
             self.found[key] = next(filter(None, (self.follow(c, tables) for c in ref.candidates)), None)
         return self.found[key]
 
-    def reach(self, value: Value, path: str) -> Reach:
+    def reach(self, value: Value, path: str, followed: set[int] | None = None) -> Reach:
         """The classes an expression leads to, through pointers, references and aliases."""
+        # An alias can lead back to itself. Following it once finds all there is to find.
+        followed = set() if followed is None else followed
         hides = frozenset()
-        for _ in range(12):
+        while True:
             if value.known:
                 return Reach(list(value.known), hides=hides)
             kind = value.type
@@ -280,7 +282,7 @@ class Resolver:
             if kind.is_self:
                 return Reach([value.me] if value.me else [], hides=hides)
             if kind.bounds is not None:
-                bounds = [self.reach(Value(b, value.me), path) for b in kind.bounds]
+                bounds = [self.reach(Value(b, value.me), path, followed) for b in kind.bounds]
                 return Reach(unique(c for b in bounds for c in b.classes),
                              any(b.loose for b in bounds), True, hides)
             if kind.through:
@@ -293,6 +295,9 @@ class Resolver:
             if not found and kind.ref.loose:
                 found, loose = self.find_loosely(kind.ref.text), True
             if isinstance(found, f.Type):
+                if id(found) in followed:
+                    break
+                followed.add(id(found))
                 value = Value(found, value.me)
                 continue
             if found:

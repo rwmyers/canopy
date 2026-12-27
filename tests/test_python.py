@@ -80,3 +80,10 @@ def test_dicts_and_loops(calls):
     assert got["k.go()"] == ("unknown", [])
     assert got["v.go()"] == ("certain", ["main.py::B::go()"])
     assert got["m.go()"] == got["many[0].go()"] == ("certain", ["main.py::A::go()"])
+
+
+def test_a_type_can_name_itself(calls):
+    got = calls({"main.py": BASE + "type T = A | T\ntype U = B | V\ntype V = A | U\n"
+                            "def f(t: T, v: V):\n    t.go()\n    v.go()\n"})
+    assert got["t.go()"] == ("certain", ["main.py::A::go()"])
+    assert got["v.go()"] == ("guessed", ["main.py::A::go()", "main.py::B::go()"])
