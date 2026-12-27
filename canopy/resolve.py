@@ -104,6 +104,7 @@ class Resolver:
         self.globs: dict[str, list[f.Ref]] = defaultdict(list)
         self.variables: dict[str, f.Type] = {}
         self.class_of: dict[f.TypeDecl, Class] = {}
+        self.found: dict[tuple, object] = {}          # what find() has already looked up
         self.links: list[dict] = []
         self.bodies: dict[str, list] = {}
         self.collect()
@@ -173,6 +174,7 @@ class Resolver:
             else:
                 self.free[entry.full].append(entry)
         add_file(self.functions, lambda x: x.places[-1][0])
+        self.found.clear()  # self.free has changed
 
     def join(self, entries):
         by_signature = defaultdict(list)
@@ -241,29 +243,29 @@ class Resolver:
         for table in tables:
             if full in table and table[full]:
                 return table[full]
-        parts = full.split("::")
-        for cut in range(len(parts), 0, -1):
-            start, rest = "::".join(parts[:cut]), parts[cut:]
+        end = len(full)
+        while end != -1:
+            start, rest = full[:end], full[end:]  # rest is empty or starts with "::"
             if start in self.name_aliases:
                 for candidate in self.name_aliases[start].candidates:
-                    found = self.follow("::".join([candidate, *rest]), tables, seen)
+                    found = self.follow(candidate + rest, tables, seen)
                     if found:
                         return found
                 return None
-            if rest:
-                for target in self.globs.get(start, ()):
+            if rest and start in self.globs:
+                for target in self.globs[start]:
                     for candidate in target.candidates:
-                        found = self.follow("::".join([candidate, *rest]), tables, seen)
+                        found = self.follow(candidate + rest, tables, seen)
                         if found:
                             return found
+            end = full.rfind("::", 0, end)
         return None
 
     def find(self, ref: f.Ref, tables):
-        for candidate in ref.candidates:
-            found = self.follow(candidate, tables)
-            if found:
-                return found
-        return None
+        key = ref.candidates, tuple(map(id, tables))
+        if key not in self.found:
+            self.found[key] = next(filter(None, (self.follow(c, tables) for c in ref.candidates)), None)
+        return self.found[key]
 
     def reach(self, value: Value, path: str) -> Reach:
         """The classes an expression leads to, through pointers, references and aliases."""

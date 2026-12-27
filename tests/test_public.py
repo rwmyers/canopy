@@ -1,0 +1,59 @@
+"""The spec's checks against two public projects. Skipped unless CANOPY_PUBLIC names
+a folder that holds clones of them. The README says how to get them."""
+
+import json
+import os
+import subprocess
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from canopy.scan import scan
+
+PUBLIC = Path(os.environ.get("CANOPY_PUBLIC", "/nonexistent"))
+COMMITS = {"InfiniTime": "840348c", "ripgrep": "496a9db"}
+IGNORE = {"InfiniTime": ["src/libs", "src/FreeRTOS"], "ripgrep": ["tests", "benches"]}
+
+pytestmark = pytest.mark.skipif(not PUBLIC.is_dir(), reason="CANOPY_PUBLIC isn't set")
+
+
+@pytest.fixture(scope="module")
+def graph_of(tmp_path_factory):
+    made = {}
+
+    def get(name):
+        if name not in made:
+            head = subprocess.check_output(["git", "-C", PUBLIC / name, "rev-parse", "HEAD"], text=True)
+            assert head.startswith(COMMITS[name]), f"{name} is at the wrong commit"
+            made[name] = scan(PUBLIC / name, tmp_path_factory.mktemp(name) / "out", IGNORE[name])
+        return made[name]
+
+    return get
+
+
+def test_infinitime_classes(graph_of):
+    graph = graph_of("InfiniTime")
+    assert sum(1 for x in graph["links"] if x["kind"] == "inherits") == 58
+    fields = [i for i in graph["items"] if i["kind"] == "field"
+              and i["owner"] == "cpp:Pinetime::System::SystemTask"]
+    assert len(fields) == 32
+
+
+def test_ripgrep_classes(graph_of):
+    graph = graph_of("ripgrep")
+    form = {i["id"]: i["form"] for i in graph["items"] if i["kind"] == "class"}
+    assert Counter(form.values()) == {"struct": 291, "enum": 72, "trait": 7}
+    assert sum(1 for i in graph["items"] if i["kind"] == "field" and form[i["owner"]] == "struct"
+               and not i["name"].isdigit()) == 712
+
+
+@pytest.mark.parametrize("name", COMMITS)
+def test_moved_and_rescanned(graph_of, tmp_path, name):
+    """The same graph from a copy in another folder, and nothing changed in that folder."""
+    moved = tmp_path / name
+    subprocess.run(["cp", "-r", PUBLIC / name, moved], check=True)
+    before = {p: p.lstat().st_mtime_ns for p in moved.rglob("*")}
+    scan(moved, tmp_path / "out", IGNORE[name])
+    assert {p: p.lstat().st_mtime_ns for p in moved.rglob("*")} == before
+    assert json.loads((tmp_path / "out/graph.json").read_text()) == graph_of(name)
