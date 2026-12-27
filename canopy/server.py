@@ -238,8 +238,8 @@ class Server(ThreadingHTTPServer):
         if ":" in host:
             import socket
             self.address_family = socket.AF_INET6
+        self.chat = Chat(target.folder)  # first, because a port that's taken closes the server again
         super().__init__((host, port), Handler)
-        self.chat = Chat(target.folder)
 
     def server_bind(self):
         # HTTPServer would look up this machine's name here, which can ask a DNS server

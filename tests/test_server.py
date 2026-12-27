@@ -7,6 +7,7 @@ import threading
 
 import pytest
 
+from canopy import cli
 from canopy.scan import ScanError, scan
 from canopy.server import Server, Target
 
@@ -95,3 +96,9 @@ def test_views_are_saved_replaced_and_deleted(server):
 def test_needs_a_scan_first(tmp_path):
     with pytest.raises(ScanError, match="holds no scan yet"):
         Target(tmp_path)
+
+
+def test_says_so_when_the_port_is_taken(server, capsys):
+    port = str(server.server_address[1])
+    assert cli.main(["open", str(server.target.folder), "--port", port]) == 1
+    assert f"can't listen on 127.0.0.1:{port}: Address already in use" in capsys.readouterr().err
