@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
+import socketserver
 import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import schema
+from .chat import Chat, ChatError
 from .scan import VERSION, ScanError, load_project, write
 
 UI = Path(__file__).parent / "ui"
@@ -197,6 +199,23 @@ class Handler(BaseHTTPRequestHandler):
             case ("DELETE", "/api/views"):
                 target.delete_view(query.get("name", [""])[0])
                 self.send_json({"views": target.views()})
+            case ("GET", "/api/chat"):
+                self.send_json(self.server.chat_state())
+            case ("POST", "/api/chat"):
+                asked = self.body()
+                message = asked.get("message")
+                if not isinstance(message, str) or not message.strip():
+                    raise Problem(HTTPStatus.BAD_REQUEST, "There's no message.")
+                state = self.server.chat_state()
+                if not state["on"]:
+                    raise Problem(HTTPStatus.CONFLICT, state.get("problem") or "Chat is off. `canopy cli --on` turns it on.")
+                try:
+                    self.send_json(self.server.chat.ask(message, asked.get("talk")))
+                except ChatError as error:
+                    raise Problem(HTTPStatus.CONFLICT, str(error)) from None
+            case ("DELETE", "/api/chat"):
+                self.server.chat.stop()
+                self.send_json({})
             case ("GET" | "HEAD", _) if not path.startswith("/api/"):
                 self.page(path)
             case _:
@@ -220,6 +239,25 @@ class Server(ThreadingHTTPServer):
             import socket
             self.address_family = socket.AF_INET6
         super().__init__((host, port), Handler)
+        self.chat = Chat(target.folder)
+
+    def server_bind(self):
+        # HTTPServer would look up this machine's name here, which can ask a DNS server
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), ConnectionError):  # a browser that hung up is no problem
+            super().handle_error(request, client_address)
+
+    def chat_state(self) -> dict:
+        if self.host not in LOCAL:
+            return {"on": False, "problem": "Chat only works while canopy listens on this machine alone."}
+        return self.chat.state()
+
+    def server_close(self):
+        super().server_close()
+        self.chat.close()
 
     @property
     def address(self) -> str:

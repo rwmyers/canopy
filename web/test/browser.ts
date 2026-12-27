@@ -9,8 +9,8 @@ export class Session {
     private browser: Browser, private server: ChildProcess,
   ) {}
 
-  static async open(target: string, args: string[] = []): Promise<Session> {
-    const server = spawn(inject("canopy"), ["open", target, "--port", "0", ...args]);
+  static async open(target: string, args: string[] = [], env: Record<string, string> = {}): Promise<Session> {
+    const server = spawn(inject("canopy"), ["open", target, "--port", "0", ...args], { env: { ...process.env, ...env } });
     const errors: string[] = [], requests: string[] = [];
     server.stderr!.on("data", (d) => errors.push(`server: ${d}`));
     const url = await new Promise<string>((done, fail) => {

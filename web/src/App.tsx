@@ -1,6 +1,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
-import { api, type Saved } from "./api";
+import { api, type Proposal, type Saved } from "./api";
+import { ChatBox } from "./ChatBox";
 import { ClassDiagram, type Selection } from "./ClassDiagram";
 import { Details } from "./Details";
 import { hasScope, START, tags, tidy } from "./filters";
@@ -135,6 +136,17 @@ function Workspace({ model }: { model: Model }) {
   const dismiss = useCallback((id: string) => commit(forget(doc, id)), [commit, doc]);
   const lost = [...since.goneMembers.values()].flat().length + since.goneBoxes.length;
 
+  /** Filters from the chat are one step for Undo, like any other change. */
+  const applyProposals = (proposals: Proposal[]): string => {
+    const filters = proposals.reduce<Filters>((f, p) => tidy(p.keep_current ? { ...f, ...p.filters } : p.filters), doc.filters);
+    const { other, ...here } = doc;
+    // Steps from a class and kinds of arrows mean nothing in a sequence diagram
+    if (inSequence && (filters.near || filters.hide_links)) commit({ ...(other ?? FRESH), start: undefined, filters, other: here });
+    else commit({ filters });
+    setDrawMany(false); select(null);
+    return `${tags(filters, model).map((t) => t.text).join(", ") || "no filters"}.`;
+  };
+
   const active = tags(doc.filters, model, inSequence ? "calls" : "links");
   const scoped = inSequence ? !!seq : hasScope(doc.filters) || everything || doc.arranged;
   const boxes = seq ? seq.columns.length : inSequence ? 0 : shown.boxes.length;
@@ -219,6 +231,7 @@ function Workspace({ model }: { model: Model }) {
           )}
         </div>
       </main>
+      <div className="side">
       <aside className="panel detail-panel">
         {selected ? <Details model={model} selected={selected} select={select} setNear={(near) => {
           if (!inSequence) { setFilters({ ...doc.filters, near }); return; }
@@ -227,6 +240,8 @@ function Workspace({ model }: { model: Model }) {
         }} hide={hide} follow={setStart} />
           : <p className="hint">{inSequence ? "Click a call or a column to see its source." : "Click a class, a member or an arrow to see where it comes from."}</p>}
       </aside>
+      <ChatBox apply={applyProposals} />
+      </div>
     </div>
   );
 }
