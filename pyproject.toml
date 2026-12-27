@@ -15,6 +15,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=9"]
 
+[project.scripts]
+canopy = "canopy.cli:main"
+
 [tool.setuptools.packages.find]
 include = ["canopy*"]
 
@@ -23,3 +26,4 @@ canopy = ["schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
