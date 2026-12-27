@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, inject, test } from "vitest";
 import type { View } from "../src/types";
@@ -120,6 +120,57 @@ describe("a view saved on v1 opens on v2", () => {
       expect(await s.boxes()).toEqual(["cpp:app::Heater", "cpp:app::SolidStateHeater", "cpp:drivers::Pin", "functions:src/main.cpp"]);
       expect(await s.tags()).toContain("Within 1 step of SolidStateHeater");
     });
+  });
+});
+
+/** Scans `before`, saves a view of everything, then scans `after` and opens the view. */
+async function acrossCode(before: string, after: string, check: (s: Session, before: Before["places"]) => Promise<void>) {
+  const work = mkdtempSync(join(inject("work"), "code-")), code = join(work, "code"), target = join(work, "target");
+  mkdirSync(join(code, "src"), { recursive: true });
+  writeFileSync(join(code, "src/heat.cpp"), before);
+  execFileSync(inject("canopy"), ["scan", code, "--out", target]);
+  const s = await Session.open(target);
+  try {
+    await all(s);
+    await moveSome(s, "cpp:Relay::Settings");
+    await s.button("Views").click();
+    await s.page.getByLabel("Name of the view").fill("Overview");
+    await s.button("Save").click();
+    await s.button("View: Overview").waitFor();
+    const places = await s.places();
+    writeFileSync(join(code, "src/heat.cpp"), after);
+    execFileSync(inject("canopy"), ["scan", "--out", target]);
+    await s.reset();
+    await s.button("Views").click();
+    await s.button("Overview").click(); await s.settled();
+    await check(s, places);
+    expect(s.errors).toEqual([]);
+  } finally { await s.close(); }
+}
+
+test("a renamed class takes its inner class along, and both old places win", async () => {
+  const code = (name: string) => `
+    class Pin { public: void set(bool on); };
+    class ${name} {
+    public:
+      class Settings { public: int limit; int delay; void reset(); };
+      void on(); void off(); void update();
+      Settings settings; Pin pin;
+    };`;
+  await acrossCode(code("Relay"), code("SolidState"), async (s, before) => {
+    // The new inner class has a box of its own by now, in a free spot
+    expect(await marked(s, "new")).toEqual({ boxes: ["cpp:SolidState", "cpp:SolidState::Settings"], members: [] });
+    expect(await marked(s, "gone")).toEqual({ boxes: ["cpp:Relay", "cpp:Relay::Settings"], members: [] });
+    expect((await s.places())["cpp:SolidState::Settings"]).not.toEqual(before["cpp:Relay::Settings"]);
+    const rename = s.page.locator(".rename", { hasText: "SolidState" });
+    await rename.getByRole("button", { name: "Same class, keep its place" }).click(); await s.settled();
+    const now = await s.places();
+    expect(now["cpp:SolidState"]).toEqual(before["cpp:Relay"]);
+    expect(now["cpp:SolidState::Settings"]).toEqual(before["cpp:Relay::Settings"]);
+    expect(now["cpp:Pin"]).toEqual(before["cpp:Pin"]);
+    expect(Object.keys(now).length).toBe(3);
+    expect(await marked(s, "new")).toEqual({ boxes: [], members: [] });
+    expect(await marked(s, "gone")).toEqual({ boxes: [], members: [] });
   });
 });
 

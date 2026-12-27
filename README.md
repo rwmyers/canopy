@@ -51,6 +51,7 @@ The setting is in `~/.config/canopy/settings.json`, not in the target directory 
 - `canopy/languages/` has one file per language. Nothing else in canopy looks at the language.
 - `canopy/facts.py` is what a language file reports, and `canopy/resolve.py` joins those facts into the graph.
 - `canopy/server.py` serves the web UI. Its source is in `web/`, and the built copy in `canopy/ui/` is committed, so running canopy doesn't need Node.
+- `web/src/venation.wasm` has the rules for saved views. It's built from the [venation](../venation) project next to this one, with `tools/build-wasm.sh`, and is committed too.
 - `canopy/chat.py` runs the CLI, and `canopy/tools.py` is the MCP server with the five tools.
 - `canopy/schemas/` describes the JSON files.
 

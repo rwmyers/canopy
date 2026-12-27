@@ -5,6 +5,7 @@ import { apply, tags, tidy } from "../src/filters";
 import { step, type Doc, type History } from "../src/history";
 import { arrange, fit, startSize, type Size } from "../src/layout";
 import { Model } from "../src/model";
+import { acceptRename, keepPlaces, openView, suggestRenames } from "../src/rules";
 import type { Filters, Graph } from "../src/types";
 
 const load = (name: string) => new Model(JSON.parse(readFileSync(join(inject("work"), name, "graph.json"), "utf8")) as Graph);
@@ -135,4 +136,29 @@ test("undo and redo", () => {
   expect(h.now).toBe(latest);
   h = step(step(h, { type: "undo" }), { type: "set", change: { hidden: ["b"] } });
   expect(h.future).toEqual([]);
+});
+
+describe("venation's rules for saved views", () => {
+  test("new and gone", () => {
+    expect(openView(["b", "a", "é"], ["a", "n", "c"], ["n", "a"])).toEqual({ new: ["n"], gone: ["b", "é"] });
+  });
+
+  test("saving keeps the places of what's shown", () => {
+    expect(keepPlaces({ b: 1, a: 2, c: 3 }, ["c", "b", "x"])).toEqual([["b", 1], ["c", 3]]);
+  });
+
+  test("the old place wins, wherever it is in the list", () => {
+    const moves: [string, string][] = [["Old", "New"], ["Old::In", "New::In"]], exist = ["New", "New::In", "z"];
+    for (const places of [{ "New::In": 1, "Old::In": 2, z: 3 }, { "Old::In": 2, "New::In": 1, z: 3 }] as Record<string, number>[]) {
+      expect(acceptRename(exist, moves, { known: ["Old", "Old::In", "z"], hidden: [], places }))
+        .toEqual({ known: ["New", "New::In", "z"], hidden: [], places: { "New::In": 2, z: 3 } });
+    }
+    expect(acceptRename(["Old", "New"], moves, { known: [], hidden: [], places: {} })).toBeNull();
+  });
+
+  test("suggests a rename only if more than half the members match", () => {
+    const pair = (old: string, to: string, shared: number) => ({ old, new: to, shared, before: 4, after: 4, same_title: false });
+    const pairs = [pair("a", "x", 3), pair("a", "y", 4), pair("c", "z", 2)];
+    expect(suggestRenames(pairs)).toEqual([pairs[1]]);
+  });
 });

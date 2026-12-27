@@ -1,6 +1,7 @@
 import { apply, type Shown } from "./filters";
 import type { Doc } from "./history";
 import { languageOf, type Model } from "./model";
+import { acceptRename, keepPlaces, openView, suggestRenames, type Pair } from "./rules";
 import { columnPlaces, sequence } from "./sequence";
 import type { Layout, View } from "./types";
 
@@ -52,8 +53,8 @@ export function changes(model: Model, doc: Doc, refused: Set<string>): Changes {
   if (!doc.known || !doc.view) return NO_CHANGES;
   const matched = matchedBySaved(model, doc.view);
   const known = new Set(doc.known);
-  const fresh = new Set([...matched].filter((id) => !known.has(id)));
-  const gone = doc.known.filter((id) => !model.items.has(id));
+  const { new: added, gone } = openView(doc.known, [...model.items.keys()], [...matched]);
+  const fresh = new Set(added);
   const goneMembers = new Map<string, string[]>(), goneBoxes: Changes["goneBoxes"] = [];
   const owners = [...new Set([...gone, ...doc.known.filter((id) => model.items.get(id)?.kind === "class")])].sort((a, b) => b.length - a.length);
   for (const id of gone) {
@@ -72,45 +73,54 @@ export function changes(model: Model, doc: Doc, refused: Set<string>): Changes {
   return { fresh, goneBoxes, goneMembers, strayed, renames: findRenames(model, doc, goneBoxes.map((g) => g.id), candidates, refused) };
 }
 
-/** Pairs a gone class with a new one if most of their members match. */
+/** Pairs a gone class with a new one if they share members. Venation picks the likely ones. */
 function findRenames(model: Model, doc: Doc, gone: string[], fresh: string[], refused: Set<string>): Rename[] {
-  const pairs: Rename[] = [];
+  const pairs: Pair[] = [];
   for (const from of gone) {
     const before = new Set(doc.members[from] ?? []);
     if (!before.size) continue;
     for (const to of fresh) {
       if (languageOf(from) !== languageOf(to) || refused.has(`${from} ${to}`)) continue;
       const after = new Set(memberKeys(to, model.boxes.get(to)!.members.map((m) => m.id)));
-      const shared = [...before].filter((m) => after.has(m)).length, of = Math.max(before.size, after.size);
-      if (shared / of > 0.5) pairs.push({ from, to, same: shared, of });
+      const shared = [...before].filter((m) => after.has(m)).length;
+      if (shared) pairs.push({ old: from, new: to, shared, before: before.size, after: after.size, same_title: titleOf(from) === titleOf(to) });
     }
   }
-  pairs.sort((a, b) => b.same / b.of - a.same / a.of || Number(titleOf(b.from) === titleOf(b.to)) - Number(titleOf(a.from) === titleOf(a.to))
-    || b.same - a.same || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
-  const used = new Set<string>();
-  return pairs.filter((p) => !used.has(p.from) && !used.has(p.to) && used.add(p.from) && used.add(p.to));
+  if (!pairs.length) return [];
+  return suggestRenames(pairs).map((p) => ({ from: p.old, to: p.new, same: p.shared, of: Math.max(p.before, p.after) }));
+}
+
+/** The gone ids that a rename moves: the class, its members, and the classes inside it. */
+function movesFor(model: Model, doc: Doc, { from, to }: Rename): [string, string][] {
+  const now = model.boxes.get(to)!.members.map((m) => m.id);
+  const newIds = new Map(memberKeys(to, now).map((key, i) => [key, now[i]!]));
+  const inside = [...new Set([...doc.known!, ...doc.hidden, ...Object.keys(doc.layout), ...Object.keys(doc.members), doc.start ?? from, doc.view?.start ?? from])]
+    .filter((id) => id.startsWith(`${from}::`) && !model.items.has(id));
+  const moves: [string, string][] = [[from, to]], used = new Set([to]), old = new Set([from, ...inside]);
+  const add = (id: string, target: string) => { if (!used.has(target) && !old.has(target)) { moves.push([id, target]); used.add(target); } };
+  // A member that's still in the new class first. The others keep the rest of their name.
+  const same = (id: string) => newIds.get(memberKeys(from, [id])[0]!);
+  for (const id of inside) { const target = same(id); if (target) add(id, target); }
+  for (const id of inside) if (!same(id)) add(id, to + id.slice(from.length));
+  return moves;
 }
 
 /** Treats a gone class as the same one as a new class: the new one takes over its place. */
-export function carryOver(model: Model, doc: Doc, { from, to }: Rename): Partial<Doc> {
-  const now = model.boxes.get(to)!.members.map((m) => m.id);
-  const newIds = new Map(memberKeys(to, now).map((key, i) => [key, now[i]!]));
-  const move = (id: string) => {
-    if (id === from) return to;
-    if (!id.startsWith(`${from}::`)) return id;
-    return newIds.get(memberKeys(from, [id])[0]!) ?? to + id.slice(from.length);
-  };
-  const layout: Layout = {};
-  for (const [id, rect] of Object.entries(doc.layout)) if (id !== to) layout[move(id)] = rect;
-  const members = Object.fromEntries(Object.entries(doc.members).map(([id, m]) => [move(id), m]));
+export function carryOver(model: Model, doc: Doc, rename: Rename): Partial<Doc> {
+  const moves = movesFor(model, doc, rename);
+  const after = acceptRename(model.graph.items.map((i) => i.id), moves, { known: doc.known!, hidden: doc.hidden, places: doc.layout });
+  if (!after) throw new Error(`${rename.from} can't become ${rename.to}`);
+  const newId = new Map(moves), move = (id: string) => newId.get(id) ?? id;
+  const members = Object.entries(doc.members);
   const around = <T extends { filters: View["filters"]; start?: string }>(x: T): T => ({
     ...x, ...(x.start ? { start: move(x.start) } : {}),
-    ...(x.filters.near?.item === from ? { filters: { ...x.filters, near: { ...x.filters.near, item: to } } } : {}),
+    ...(x.filters.near?.item === rename.from ? { filters: { ...x.filters, near: { ...x.filters.near, item: rename.to } } } : {}),
   });
   const { filters, start } = around(doc);
   return {
-    layout, members, filters, start, view: doc.view && around(doc.view),
-    known: [...new Set(doc.known!.map(move))], hidden: [...new Set(doc.hidden.map(move))],
+    layout: after.places, known: after.known, hidden: after.hidden, filters, start, view: doc.view && around(doc.view),
+    // Those that move come last, so that they win
+    members: Object.fromEntries([...members.filter(([id]) => !newId.has(id)), ...members.filter(([id]) => newId.has(id)).map(([id, m]) => [move(id), m] as const)]),
   };
 }
 
@@ -134,9 +144,9 @@ export function toView(name: string, model: Model, doc: Doc): View {
     const places = columnPlaces(model, seq, seq.columns, doc.arranged ? doc.layout : {});
     layout = Object.fromEntries([...places].map(([id, p]) => [id, { x: p.x, y: 0, width: p.width }]));
   } else {
-    const all = apply(model, doc.filters), mine = new Set(all.boxes.map((b) => b.box.id));
+    const all = apply(model, doc.filters);
     matched = all.matched;
-    layout = Object.fromEntries(Object.entries(doc.layout).filter(([id]) => mine.has(id)));
+    layout = Object.fromEntries(keepPlaces(doc.layout, all.boxes.map((b) => b.box.id)));
   }
   const classes = [...matched].filter((id) => model.items.get(id)!.kind === "class").sort();
   return {

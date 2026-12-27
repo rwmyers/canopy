@@ -134,9 +134,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        # The page can load from and talk to this server, and nothing else
+        # The page can load from and talk to this server, and nothing else. It may run WebAssembly,
+        # which is how it gets venation's rules, but no JavaScript made from text
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
                          "worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         if self.command != "HEAD":
