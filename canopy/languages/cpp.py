@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from tree_sitter_language_pack import get_parser
 
 from .. import facts as f
-from ..syntax import child, count_errors, last_line, line, named, short, squeeze, text, until
+from ..syntax import LONGEST, child, count_errors, last_line, line, named, short, squeeze, text, until
 
 ANONYMOUS = "(anonymous)"
 CLASSES = {"class_specifier": "class", "struct_specifier": "struct", "union_specifier": "union",
@@ -614,6 +614,30 @@ class Reader:
                 out.append(f.Bind(text(declared.name), value=made))
             else:
                 out.append(f.Bind(text(declared.name), self.full_type(node, kind, declared, scope)))
+                if self.constructs(node, item):
+                    self.construct(line(item), squeeze(f"{text(kind)} {text(item)}"), kind, scope, out)
+
+    @staticmethod
+    def constructs(node, item) -> bool:
+        """Whether a declaration makes an object by itself: `Foo a;`, `Foo a(b);`, `Foo a{b};` or `Foo a = {b};`"""
+        if any(text(c) == "extern" for c in node.children if c.type == "storage_class_specifier"):
+            return False
+        inner = item.child_by_field_name("declarator") if item.type in ("init_declarator", *FUNCTIONS) else item
+        if inner is None or inner.type != "identifier":
+            return False                                 # a pointer, reference or array
+        if item.type in FUNCTIONS:
+            # `Foo a(b);` could declare a function. It does if it's empty or names its parameters.
+            params = named(item.child_by_field_name("parameters"))
+            return bool(params) and all(p.type == "parameter_declaration" and p.child_by_field_name("declarator") is None
+                                        for p in params)
+        value = item.child_by_field_name("value") if item.type == "init_declarator" else None
+        # After `=`, anything but a list is a call of its own or a copy
+        return value is None or value.type in ("argument_list", "initializer_list")
+
+    def construct(self, at: int, shown: str, kind, scope: Scope, out: list):
+        """A call to the constructor, if the class has one."""
+        shown = shown if len(shown) <= LONGEST else shown[:LONGEST - 1] + "…"
+        out.append(f.CallStep(at, shown, f.New(self.base_type(kind, scope)), if_found=True))
 
     def shown(self, node) -> str:
         return short(node, CLOSURES, BLOCKS)
@@ -659,6 +683,7 @@ class Reader:
             return f.Typed(self.described(get("type"), scope))
         if kind == "compound_literal_expression":
             self.parts(get("value"), scope, out)
+            self.construct(line(node), self.shown(node), get("type"), scope, out)
             return f.Typed(self.base_type(get("type"), scope))
         if kind == "lambda_expression":
             declarator = get("declarator")
@@ -714,8 +739,10 @@ class Reader:
             target = self.expression(func, scope, out)
         self.parts(args, scope, out)
         made = f.Call(target)
-        out.append(f.CallStep(line(node), self.shown(node), made))
-        return self.made_pointer(func, scope) or made
+        pointer = self.made_pointer(func, scope)
+        # make_unique<Foo>(...) runs Foo's constructor
+        out.append(f.CallStep(line(node), self.shown(node), f.New(pointer.type.through) if pointer else made))
+        return pointer or made
 
     def made_pointer(self, func, scope: Scope) -> f.Expr | None:
         """std::make_unique<Foo>(...) gives a pointer to Foo."""

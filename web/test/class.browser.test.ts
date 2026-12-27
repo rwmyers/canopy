@@ -22,6 +22,14 @@ test("shows a class with its neighbours, fields, methods and arrows", async () =
   expect(await s.page.locator(".react-flow__edge").count()).toBe(2);
 });
 
+test("a function uses what its parameters and variables name", async () => {
+  await s.pick("Find a class, function or folder", "main");
+  expect(await s.tags()).toContain("No “calls” links");
+  expect(await s.boxes()).toEqual(["cpp:app::ControlTask", "cpp:app::Display", "cpp:app::MessageQueue", "cpp:app::RelayHeater",
+    "cpp:app::SensorTask", "cpp:app::Thermostat", "cpp:drivers::Display", "cpp:drivers::Pin", "functions:src/main.cpp"]);
+  expect(await s.page.locator('.react-flow__edge[data-id*="functions:src/main.cpp >"]').count()).toBe(8);
+});
+
 test("moves and resizes a box, and undoes both", async () => {
   await heater();
   const start = await s.places();

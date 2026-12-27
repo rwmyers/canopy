@@ -42,7 +42,7 @@ function EdgeDetails({ model, edge, select }: { model: Model; edge: Edge; select
       <p className="what">{edge.certainty} link</p>
       <h2><ItemButton model={model} id={edge.from} select={select} /> {edge.kind} <ItemButton model={model} id={edge.to} select={select} /></h2>
       {edge.why && <p>Guessed: {edge.why}.</p>}
-      {edge.through.length > 0 && <p>Through {edge.kind === "calls" ? "calls to " : ""}{edge.through.join(", ")}.</p>}
+      {edge.through.length > 0 && <p>{edge.kind === "calls" ? "Through calls to" : edge.from.startsWith("functions:") ? "In" : "Through"}{" "}{edge.through.join(", ")}.</p>}
     </section>
   );
 }
@@ -90,6 +90,8 @@ function ItemDetails({ model, item, select, setNear, hide, follow }: Omit<Props,
   const { places, problem } = useSource(item.id);
   const box = model.boxOf(item.id)!;
   const links = useMemo(() => {
+    if (item.kind === "function")
+      return model.graph.links.filter((l) => l.from === item.id && l.to).map((l) => ({ text: "Uses", id: l.to! }));
     if (item.kind !== "class") return [];
     const seen = new Map<string, { text: string; id: string }>();
     for (const e of model.edges) {

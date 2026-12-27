@@ -117,7 +117,7 @@ describe("a view saved on v1 opens on v2", () => {
       expect(await s.places()).toEqual(before.places); // Heater and Pin are still there
       await s.button("Same class, keep its place").click(); await s.settled();
       expect(await marked(s, "gone")).toEqual({ boxes: [], members: [] });
-      expect(await s.boxes()).toEqual(["cpp:app::Heater", "cpp:app::SolidStateHeater", "cpp:drivers::Pin"]);
+      expect(await s.boxes()).toEqual(["cpp:app::Heater", "cpp:app::SolidStateHeater", "cpp:drivers::Pin", "functions:src/main.cpp"]);
       expect(await s.tags()).toContain("Within 1 step of SolidStateHeater");
     });
   });

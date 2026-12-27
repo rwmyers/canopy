@@ -136,8 +136,8 @@ The example leaves out the constructors and two plain fields to stay short.
 
 - **Paths** are relative to the scanned folder, so moving the folder changes nothing.
 - **Ids** are built from the language, the full name and the parameter types, never from line numbers. A Rust id uses the crate and module path, plus the trait name for a method that comes from a trait. Module paths follow the files, so moving a Rust file counts as a rename. Python ids include the file. If two items still share an id, the file path is added to both.
-- **Links** are `inherits`, `implements`, `uses` (through a field) and `calls`. `calls` is worked out from the bodies, so it isn’t stored twice.
-- **Bodies** list steps in source order: `call`, `if`, `loop`, `switch`, `try`, `closure` and `return`. A Rust `match` is a `switch`. The sequence diagram draws these.
+- **Links** are `inherits`, `implements`, `uses` and `calls`. A class uses the types of its fields. A function outside any class uses the types of its parameters and local variables, and has no `via`. `calls` is worked out from the bodies, so it isn’t stored twice.
+- **Bodies** list steps in source order: `call`, `if`, `loop`, `switch`, `try`, `closure` and `return`. A Rust `match` is a `switch`. In C++, creating an object is a `call` to its constructor, if the class declares one. The sequence diagram draws these.
 - **Certainty** is `certain` (one matching target in the project), `guessed` (a virtual or trait call, or several matches, all listed in `to`) or `unknown` (no target found, such as a library call).
 - **Version** goes up when an old reader would misread the file. The web UI refuses a newer version and says to update.
 

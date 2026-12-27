@@ -166,9 +166,9 @@ test("a sequence view saved on v1 opens on v2", async () => {
     await s.button("Views").click(); await s.button("Start-up").click();
     await s.page.locator(".column").first().waitFor();
     const now = await columns(s);
-    // Worked out by hand: main() now beeps, which sets a pin, and logging is gone
-    expect(Object.entries(now).filter(([, c]) => c.mark === "new").map(([id]) => id).sort()).toEqual(["cpp:app::Buzzer", "cpp:drivers::Pin"]);
-    expect(Object.entries(now).filter(([, c]) => c.mark === "gone").map(([id]) => id)).toEqual(["cpp:app::Logger"]);
+    // Worked out by hand: main() now beeps, which sets a pin, and makes another heater. Logging is gone
+    expect(Object.entries(now).filter(([, c]) => c.mark === "new").map(([id]) => id).sort()).toEqual(["cpp:app::Buzzer", "cpp:app::SolidStateHeater", "cpp:drivers::Pin"]);
+    expect(Object.entries(now).filter(([, c]) => c.mark === "gone").map(([id]) => id).sort()).toEqual(["cpp:app::Logger", "cpp:app::RelayHeater"]);
     for (const [id, c] of Object.entries(before)) expect([id, now[id]!.x, now[id]!.width]).toEqual([id, c.x, c.width]);
     expect(await s.page.locator(".call:has(.mark.new)").evaluateAll((all) => [...new Set(all.map((c) => (c as HTMLElement).dataset.to))]))
       .toContain('["cpp:app::Buzzer::beep(int)"]');

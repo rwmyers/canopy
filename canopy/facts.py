@@ -100,6 +100,7 @@ class CallStep:
     line: int
     text: str
     call: Expr                   # a Call or a New
+    if_found: bool = False       # leave it out if no target is found
 
 
 @dataclass

@@ -60,10 +60,11 @@ describe("filters", () => {
 
   test("by distance, along the arrows that are on", () => {
     const near = { item: "cpp:app::Thermostat", steps: 1 }, hide: Filters = { hide_links: ["calls"] };
-    expect(show(firmware, { near, ...hide }).boxes).toEqual(["app::ControlTask", "app::Heater", "app::Thermostat"]);
+    expect(show(firmware, { near, ...hide }).boxes).toEqual(["app::ControlTask", "app::Heater", "app::Thermostat", "functions:src/main.cpp"]);
     expect(show(firmware, { near: { ...near, steps: 0 }, ...hide }).boxes).toEqual(["app::Thermostat"]);
     expect(show(firmware, { near: { ...near, steps: 2 }, ...hide }).boxes)
-      .toEqual(["app::ControlTask", "app::Display", "app::Heater", "app::MessageQueue", "app::RelayHeater", "app::Thermostat"]);
+      .toEqual(["app::ControlTask", "app::Display", "app::Heater", "app::MessageQueue", "app::RelayHeater", "app::SensorTask",
+        "app::Thermostat", "drivers::Display", "drivers::Pin", "functions:src/main.cpp"]);
     expect(show(firmware, { near, hide_links: ["calls", "uses"] }).boxes).toEqual(["app::Thermostat"]);
     expect(show(firmware, { near: { item: "cpp:gone", steps: 3 } }).boxes).toEqual([]);
   });

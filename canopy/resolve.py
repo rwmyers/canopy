@@ -436,7 +436,25 @@ class Resolver:
                 steps = body.steps(decl.body)
                 if steps:
                     self.bodies[entry.id] = steps
+                if not entry.owner:
+                    self.link_function(entry, path, decl, body.locals)
                 break
+            else:
+                if not entry.owner:
+                    self.link_function(entry, *entry.places[0], [])
+
+    def link_function(self, entry: Function, path: str, decl: f.FuncDecl, variables: list[Value]):
+        """A function has no fields. What it uses is in its parameters and local variables."""
+        found = {}
+        for value in [*(Value(p.type) for p in decl.params if p.type), *variables]:
+            if value.type:
+                targets = self.mentions(value.type, value.me, path)
+            else:
+                targets = [(c, self.judge(Reach(list(value.known)))) for c in value.known]
+            for target, sure in targets:
+                if target and (target not in found or sure["certainty"] == "certain"):
+                    found[target] = sure
+        self.links += [{"kind": "uses", "from": entry.id, "to": target.id, **sure} for target, sure in found.items()]
 
     def methods_named(self, start: Class, name: str) -> list[Function]:
         """Methods with that name on the class, or else on the nearest base that has one."""
@@ -514,6 +532,7 @@ class Body:
         self.path = path
         self.scopes: list[dict[str, Value]] = [
             {p.name: Value(p.type, me) for p in decl.params if p.name}]
+        self.locals: list[Value] = []        # what's known about every local variable
 
     def steps(self, raw: list) -> list[dict]:
         self.scopes.append({})
@@ -530,11 +549,14 @@ class Body:
                 if not step.type and step.value:
                     value = self.value(step.value)
                 self.scopes[-1][step.name] = value
+                self.locals.append(value)
                 return []
             case f.Block():
                 return self.steps(step.body)
             case f.CallStep():
                 targets, sure, _ = self.call(step.call)
+                if step.if_found and not targets:
+                    return []
                 return [{"step": "call", "line": step.line, "text": step.text,
                          "to": [t.id for t in targets], **sure}]
             case f.If():

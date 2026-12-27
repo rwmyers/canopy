@@ -28,7 +28,10 @@ test.skipIf(!existsSync(big))("gets from InfiniTime's full scan to SystemTask an
     const wanted = new Set([task]);
     for (const l of graph.links) {
       if (l.from === task && l.to) wanted.add(l.to);
-      if (l.to === task) wanted.add(l.from);
+      if (l.to === task) {
+        const from = graph.items.find((i) => i.id === l.from)!;
+        wanted.add(from.kind === "function" ? `functions:${from.at[0]!.file}` : l.from);
+      }
     }
     await t.pick("Choose a class to look around", "SystemTask");
     expect(await t.page.locator(".count").innerText()).toBe(`${wanted.size} boxes`);

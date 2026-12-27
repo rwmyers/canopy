@@ -97,7 +97,9 @@ export class Model {
         to = `external:${name}`;
         if (!this.boxes.has(to)) this.boxes.set(to, { id: to, kind: "external", title: name, form: "not in this project", members: [] });
       }
-      add(link.kind, link.from, to, link.certainty, link.why, link.via && this.items.get(link.via)?.name);
+      // A function's own name says which one in its box this is about
+      const from = this.boxOf(link.from) ?? link.from;
+      add(link.kind, from, to, link.certainty, link.why, this.items.get(link.via ?? (from === link.from ? "" : link.from))?.name);
     }
     for (const [caller, body] of Object.entries(this.graph.bodies)) {
       const from = this.boxOf(caller);

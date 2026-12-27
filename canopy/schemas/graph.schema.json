@@ -450,7 +450,6 @@
             "kind",
             "from",
             "to",
-            "via",
             "certainty"
           ],
           "properties": {
@@ -464,7 +463,8 @@
               "$ref": "#/$defs/id"
             },
             "via": {
-              "$ref": "#/$defs/id"
+              "$ref": "#/$defs/id",
+              "description": "The field. A function has none: it uses what its parameters and local variables name"
             },
             "certainty": {
               "enum": [
