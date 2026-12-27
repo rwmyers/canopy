@@ -51,7 +51,7 @@ const short = (row: string) => {
   return at > 0 ? m[1] + m[2]!.slice(at) + m[3] : row;
 };
 
-describe.each(["canopy-sample-firmware", "canopy-sample-sensor"])("%s", (name) => {
+describe.each(["canopy-sample-firmware", "canopy-sample-sensor", "canopy-sample-notes"])("%s", (name) => {
   test("every method's diagram matches the answer file", async () => {
     const answers = readFileSync(join(target(`v1/${name}`), "canopy-answer.txt"), "utf8").split("\n").map((r) => r.trimEnd());
     const bodies = new Map<string, string[]>();

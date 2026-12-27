@@ -10,11 +10,11 @@ declare module "vitest" {
   export interface ProvidedContext { work: string; canopy: string }
 }
 
-/** Clones both samples at v1 and v2 and scans them, so the tests run on real graphs. */
+/** Clones the samples at v1 and v2 and scans them, so the tests run on real graphs. */
 export default function setup(project: TestProject) {
   const work = mkdtempSync(join(tmpdir(), "canopy-web-"));
   const canopy = join(root, ".venv/bin/canopy");
-  for (const name of ["canopy-sample-firmware", "canopy-sample-sensor"]) {
+  for (const name of ["canopy-sample-firmware", "canopy-sample-sensor", "canopy-sample-notes"]) {
     for (const tag of ["v1", "v2"]) {
       const code = join(work, tag, name);
       execFileSync("git", ["clone", "-q", "-c", "advice.detachedHead=false", "--branch", tag, resolve(root, "..", name), code]);

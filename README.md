@@ -4,6 +4,8 @@ Scans a codebase with tree-sitter into one graph file, then draws class and sequ
 
 It's a prototype. It reads syntax only: no macros, no overload resolution, no type inference beyond what the code states.
 
+It reads C++, Rust and Python. In Python, a call on something whose type the code doesn't say is shown as unknown, so annotated code gives better diagrams.
+
 ## Set up
 
 Needs Python 3.11 or newer.
@@ -54,7 +56,7 @@ The setting is in `~/.config/canopy/settings.json`, not in the target directory 
 
 ## Tests
 
-The tests need `canopy-sample-firmware` and `canopy-sample-sensor` next to this folder, plus g++, make and cargo to build them.
+The tests need `canopy-sample-firmware`, `canopy-sample-sensor` and `canopy-sample-notes` next to this folder, plus g++, make and cargo to build them.
 
 `tests/test_public.py` checks two public projects as well, if you say where they are:
 

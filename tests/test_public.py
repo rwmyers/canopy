@@ -1,4 +1,4 @@
-"""The spec's checks against two public projects. Skipped unless CANOPY_PUBLIC names
+"""The spec's checks against two public projects, on their C++ and Rust code. Skipped unless CANOPY_PUBLIC names
 a folder that holds clones of them. The README says how to get them."""
 
 import json
@@ -35,7 +35,7 @@ def graph_of(tmp_path_factory):
 
 def test_infinitime_classes(graph_of):
     graph = graph_of("InfiniTime")
-    assert sum(1 for x in graph["links"] if x["kind"] == "inherits") == 58
+    assert sum(1 for x in graph["links"] if x["kind"] == "inherits" and x["from"].startswith("cpp:")) == 58
     fields = [i for i in graph["items"] if i["kind"] == "field"
               and i["owner"] == "cpp:Pinetime::System::SystemTask"]
     assert len(fields) == 32
@@ -69,7 +69,7 @@ def test_calls_through_an_object(monkeypatch, tmp_path, name, least):
 
     def counting(body, raw):
         out = step(body, raw)
-        if isinstance(raw, facts.CallStep) and isinstance(raw.call, facts.Call) and isinstance(raw.call.func, facts.Member):
+        if body.resolver.language.name in ("cpp", "rust") and isinstance(raw, facts.CallStep) and isinstance(raw.call, facts.Call) and isinstance(raw.call.func, facts.Member):
             names = vars(body.resolver).setdefault("names", {m.main.name for m in body.resolver.functions if m.owner})
             if raw.call.func.name in names:
                 calls[out[0]["certainty"]] += 1

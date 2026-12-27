@@ -1,5 +1,6 @@
-"""Milestone 2: scans of the samples equal their hand-written answer files."""
+"""Milestones 2 and 7: scans of the samples equal their hand-written answer files."""
 
+import ast
 import json
 import shutil
 import subprocess
@@ -11,7 +12,8 @@ from test_format import GRAPH
 from canopy import cli, schema
 from canopy.scan import ScanError, scan
 
-SAMPLES = ["canopy-sample-firmware", "canopy-sample-sensor"]
+BRACES = ["canopy-sample-firmware", "canopy-sample-sensor"]
+SAMPLES = [*BRACES, "canopy-sample-notes"]
 
 
 def snapshot(folder):
@@ -43,7 +45,7 @@ def test_every_id_in_the_graph_exists(checkout, tmp_path, name):
     assert set(graph["bodies"]) <= known
 
 
-@pytest.mark.parametrize("name", SAMPLES)
+@pytest.mark.parametrize("name", BRACES)
 def test_end_lines_close_what_the_start_lines_open(checkout, tmp_path, name):
     folder = checkout(name, "v1")
     for item in scan(folder, tmp_path / "out")["items"]:
@@ -55,6 +57,15 @@ def test_end_lines_close_what_the_start_lines_open(checkout, tmp_path, name):
             assert rows[-1].rstrip()[-1] in "};,", f"{item['id']}\n{code}"
             if item["kind"] == "class":
                 assert len(rows) == 1 or rows[-1].strip() in ("}", "};"), f"{item['id']}\n{code}"
+
+
+def test_python_end_lines(checkout, tmp_path):
+    """Python's own parser agrees on where every class and function ends."""
+    folder = checkout("canopy-sample-notes", "v1")
+    wanted = {(str(p.relative_to(folder)), n.lineno, n.end_lineno) for p in folder.rglob("*.py")
+              for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, ast.ClassDef | ast.FunctionDef)}
+    items = scan(folder, tmp_path / "out")["items"]
+    assert {(p["file"], p["line"], p["end"]) for i in items if i["kind"] != "field" for p in i["at"]} == wanted
 
 
 def test_the_spec_example_is_part_of_the_firmware_graph(checkout, tmp_path):
@@ -90,7 +101,7 @@ def test_same_code_gives_the_same_file(checkout, tmp_path, name):
 
 
 def test_target_rules(checkout, tmp_path, capsys):
-    one, two = (checkout(n, "v1") for n in SAMPLES)
+    one, two = (checkout(n, "v1") for n in BRACES)
     target = tmp_path / "out"
     with pytest.raises(ScanError, match="holds no canopy project"):
         scan(None, target)
