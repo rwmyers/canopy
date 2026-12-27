@@ -23,10 +23,19 @@ Then scan some code. Everything goes to the target directory, never into the sca
 
 It reads the files Git tracks, or all of them if there's no Git. `project.json` in the target holds the list of what to skip. Add to it with `--ignore src/libs`, or edit the file.
 
+Then look at it:
+
+```bash
+.venv/bin/canopy open ~/graphs/code
+```
+
+That prints an address for your browser. It only answers on this machine. From another one, use an SSH tunnel: `ssh -L 8421:localhost:8421 nexus`. The page loads nothing from the internet.
+
 ## Layout
 
 - `canopy/languages/` has one file per language. Nothing else in canopy looks at the language.
 - `canopy/facts.py` is what a language file reports, and `canopy/resolve.py` joins those facts into the graph.
+- `canopy/server.py` serves the web UI. Its source is in `web/`, and the built copy in `canopy/ui/` is committed, so running canopy doesn't need Node.
 - `canopy/schemas/` describes the JSON files.
 
 ## Tests
@@ -39,4 +48,13 @@ The tests need `canopy-sample-firmware` and `canopy-sample-sensor` next to this 
 git clone https://github.com/InfiniTimeOrg/InfiniTime && git -C InfiniTime checkout 840348c
 git clone https://github.com/BurntSushi/ripgrep && git -C ripgrep checkout 496a9db
 CANOPY_PUBLIC=$PWD .venv/bin/pytest tests/test_public.py
+```
+
+The web UI has its own tests, which drive Google Chrome. They need Node:
+
+```bash
+cd web
+npm ci
+npm run build     # after changing anything in web/src
+npm test          # CANOPY_PUBLIC works here too
 ```

@@ -1,0 +1,32 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { TestProject } from "vitest/node";
+
+const root = resolve(import.meta.dirname, "../..");
+
+declare module "vitest" {
+  export interface ProvidedContext { work: string; canopy: string }
+}
+
+/** Clones both samples at v1 and v2 and scans them, so the tests run on real graphs. */
+export default function setup(project: TestProject) {
+  const work = mkdtempSync(join(tmpdir(), "canopy-web-"));
+  const canopy = join(root, ".venv/bin/canopy");
+  for (const name of ["canopy-sample-firmware", "canopy-sample-sensor"]) {
+    for (const tag of ["v1", "v2"]) {
+      const code = join(work, tag, name);
+      execFileSync("git", ["clone", "-q", "-c", "advice.detachedHead=false", "--branch", tag, resolve(root, "..", name), code]);
+      execFileSync(canopy, ["scan", code, "--out", join(work, `${name}-${tag}`)]);
+    }
+  }
+  const open = process.env.CANOPY_PUBLIC;
+  if (open && existsSync(open)) {
+    execFileSync(canopy, ["scan", join(open, "InfiniTime"), "--out", join(work, "InfiniTime"),
+      "--ignore", "src/libs", "--ignore", "src/FreeRTOS"]);
+  }
+  project.provide("work", work);
+  project.provide("canopy", canopy);
+  return () => rmSync(work, { recursive: true, force: true });
+}

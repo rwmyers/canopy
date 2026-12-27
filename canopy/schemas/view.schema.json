@@ -85,6 +85,16 @@
     "depth": {
       "type": "integer",
       "minimum": 1
+    },
+    "members": {
+      "type": "object",
+      "description": "Class id -> its members, without the class id. Used to notice a renamed class.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
     }
   },
   "additionalProperties": false,

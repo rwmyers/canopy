@@ -22,7 +22,7 @@ canopy = "canopy.cli:main"
 include = ["canopy*"]
 
 [tool.setuptools.package-data]
-canopy = ["schemas/*.json"]
+canopy = ["schemas/*.json", "ui/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
