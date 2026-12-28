@@ -52,6 +52,7 @@ The setting is in `~/.config/canopy/settings.json`, not in the target directory 
 - `canopy/facts.py` is what a language file reports, and `canopy/resolve.py` joins those facts into the graph.
 - `canopy/server.py` serves the web UI. Its source is in `web/`, and the built copy in `canopy/ui/` is committed, so running canopy doesn't need Node.
 - `web/src/venation.wasm` has the rules for saved views. It's built from the [venation](../venation) project next to this one, with `tools/build-wasm.sh`, and is committed too.
+- `rust/` is the Rust version, which will replace the Python code. So far it has the C++ and Rust scanners. It links with venation, and pins the same grammars that Python uses.
 - `canopy/chat.py` runs the CLI, and `canopy/tools.py` is the MCP server with the five tools.
 - `canopy/schemas/` describes the JSON files.
 
@@ -74,4 +75,20 @@ cd web
 npm ci
 npm run build     # after changing anything in web/src
 npm test          # CANOPY_PUBLIC works here too
+```
+
+### The Rust version
+
+It needs Rust, and venation next to this folder:
+
+```bash
+cd rust
+cargo test --release
+cargo build --release
+../../venation/tools/check-projects.sh   # fetches the pinned projects and scans them with Python
+tools/compare-projects.sh                # their graphs have to be the same from Rust, byte for byte
+code=../../venation/.tools/projects/code
+../.venv/bin/python tools/compare-scanners.py files 1 1000 $code/InfiniTime $code/ripgrep   # altered code
+../.venv/bin/python tools/compare-scanners.py folders 1 1000   # made-up crates, folders and patterns
+tools/test-compare.sh                    # plants mistakes in Rust, which the comparisons have to notice
 ```
