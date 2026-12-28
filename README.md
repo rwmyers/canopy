@@ -100,4 +100,6 @@ code=../../venation/.tools/projects/code
 tools/test-compare.sh                    # plants mistakes in Rust, which the comparisons have to notice
 ```
 
-The two differ in a few places, on purpose. Rust words a wrong pattern's error in its own way, refuses `a@localhost` as an address, answers unknown HTTP methods with 404 instead of 501, and stops with a message at a source file whose name isn't UTF-8.
+The Rust version also reads documentation comments, such as `///`, `/** */` and Python docstrings, and the details panel shows them. The Python version doesn't, so the comparisons leave them out. `rust/tests/docs.rs` has examples of what counts.
+
+The two differ in a few more places, on purpose. Rust words a wrong pattern's error in its own way, refuses `a@localhost` as an address, answers unknown HTTP methods with 404 instead of 501, and stops with a message at a source file whose name isn't UTF-8.

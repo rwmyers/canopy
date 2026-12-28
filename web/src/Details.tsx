@@ -113,6 +113,7 @@ function ItemDetails({ model, item, select, setNear, hide, follow }: Omit<Props,
       <p className="what">{describe(item)}</p>
       <h2>{item.kind === "class" ? item.name : signature(item)}</h2>
       <p className="id">{item.id}</p>
+      {item.doc && <p className="doc">{item.doc}</p>}
       <div className="buttons">
         {model.graph.bodies[item.id] && <button onClick={() => follow(item.id)}>Sequence from here</button>}
         <button onClick={() => setNear({ item: box.startsWith("functions:") ? item.id : box, steps: 1 })}>Show around {item.kind === "class" ? "this" : "its box"}</button>

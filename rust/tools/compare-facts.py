@@ -15,7 +15,7 @@ KEPT = ("bounds", "body", "signature")
 def tidy(value, key=""):
     """Without what's left out in one of the files because it's the default."""
     if isinstance(value, dict):
-        found = {k: tidy(v, k) for k, v in value.items()}
+        found = {k: tidy(v, k) for k, v in value.items() if k != "doc"}  # only Rust reads comments
         return {k: v for k, v in found.items() if v not in EMPTY or v == [] and k in KEPT or v == 0 and v is not False}
     return [tidy(v) for v in value] if isinstance(value, list) else value
 

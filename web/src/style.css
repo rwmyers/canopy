@@ -144,6 +144,7 @@ marker {
 .detail-panel section { display: grid; gap: 10px; align-content: start; }
 .detail-panel h2 { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; & .go { font-size: inherit; } }
 .id { font: 12px/1.4 var(--code); overflow-wrap: anywhere; }
+.doc { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow-y: auto; }
 .links li { overflow-wrap: anywhere; &.guessed::after { content: " (guessed)"; color: var(--soft); } & .go + .go::before { content: "or "; color: var(--soft); } }
 .links li.unknown { color: var(--soft); & code { font: 12px var(--code); } }
 .excerpt {

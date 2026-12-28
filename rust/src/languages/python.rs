@@ -5,6 +5,7 @@
 //! file says so too, and calls on it stay unknown.
 
 use super::Scanner;
+use crate::docs::{after_first, filled, unescaped};
 use crate::scan::ProjectFiles;
 use crate::syntax::{count_errors, every, parse, short, split_first, split_last, squeeze, until, Node, Table};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -229,6 +230,27 @@ struct Found<'t> {
     values: Vec<(Option<Node<'t>>, usize)>,
 }
 
+/// The string that a class or function starts with, if it does.
+fn docstring(node: Node) -> Option<String> {
+    let mut first = node.get("body")?.first()?;
+    while first.kind() == "expression_statement" {
+        first = first.first()?;
+    }
+    let parts = if first.kind() == "concatenated_string" { first.named() } else { vec![first] };
+    let mut text = String::new();
+    for part in parts {
+        let (start, end) = (part.child(&["string_start"])?, part.child(&["string_end"])?);
+        let mark = start.text().to_lowercase();
+        if part.kind() != "string" || mark.contains(['b', 'f', 't']) {
+            return None;
+        }
+        let inside = String::from_utf8_lossy(&part.source[start.at.end_byte()..end.at.start_byte()]).replace("\r\n", "\n");
+        text += &if mark.contains('r') { inside } else { unescaped(&inside) };
+    }
+    let (first, rest) = text.split_once('\n').unwrap_or((&text, ""));
+    filled(after_first(first, rest))
+}
+
 /// Reads one file.
 struct Reader<'l> {
     language: &'l mut Python,
@@ -428,6 +450,7 @@ impl Reader<'_> {
             owner: scope.owner,
             visibility: Some(visibility(&name)),
             constructor: Some("__init__".to_string()),
+            doc: docstring(node),
         });
         let mut bases = vec![];
         for item in named_in(node.get("superclasses")) {
@@ -496,6 +519,7 @@ impl Reader<'_> {
                 visibility: visibility(&name),
                 name,
                 r#type: kind,
+                doc: None,
             });
         }
     }
@@ -605,6 +629,7 @@ impl Reader<'_> {
             r#abstract: is_abstract,
             r#static: is_method && has(&["staticmethod", "classmethod"]),
             body: Some(self.block(node.get("body"), &inner)),
+            doc: docstring(node),
             name,
             ..FuncDecl::default()
         };

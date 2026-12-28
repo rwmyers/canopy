@@ -139,6 +139,7 @@ The example leaves out the constructors and two plain fields to stay short.
 - **Links** are `inherits`, `implements`, `uses` and `calls`. A class uses the types of its fields. A function outside any class uses the types of its parameters and local variables, and has no `via`. `calls` is worked out from the bodies, so it isn’t stored twice.
 - **Bodies** list steps in source order: `call`, `if`, `loop`, `switch`, `try`, `closure` and `return`. A Rust `match` is a `switch`. In C++, creating an object is a `call` to its constructor, if the class declares one. The sequence diagram draws these.
 - **Certainty** is `certain` (one matching target in the project), `guessed` (a virtual or trait call, or several matches, all listed in `to`) or `unknown` (no target found, such as a library call). A guess has a reason in `why`: `virtual`, `several`, `ending` or `generic`. The web UI puts it into words.
+- **Documentation comments** are in `doc`, as plain text. Ordinary comments are left out. Only the Rust version reads them.
 - **Format:** it's called `venation`, and [venation's FORMAT.md](../../venation/FORMAT.md) describes it in full.
 - **Version** goes up when an old reader would misread the file. The web UI refuses a newer version and says to update.
 

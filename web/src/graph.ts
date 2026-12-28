@@ -1,4 +1,4 @@
-// Made by tools/types.mjs from venation v0.1.0. Don't change it by hand.
+// Made by tools/types.mjs from venation v0.2.0. Don't change it by hand.
 
 export type Visibility = "public" | "protected" | "private";
 
@@ -14,7 +14,7 @@ export type Type = { text: string; item?: string };
 
 export type Param = { name?: string; type: Type };
 
-export type Item = { id: string; kind: "class" | "field" | "method" | "function"; name: string; at: Place[]; declared_in?: string; namespace?: string; visibility?: Visibility; form?: string; type?: Type; params?: Param[]; returns?: Type; virtual?: boolean; abstract?: boolean; static?: boolean };
+export type Item = { id: string; kind: "class" | "field" | "method" | "function"; name: string; at: Place[]; declared_in?: string; namespace?: string; visibility?: Visibility; form?: string; type?: Type; params?: Param[]; returns?: Type; virtual?: boolean; abstract?: boolean; static?: boolean; doc?: string };
 
 export type Link = { kind: "inherits" | "implements" | "uses"; from: string; to: string | null; text?: string; via?: string; certainty: Certainty; why?: Why };
 

@@ -182,6 +182,10 @@
         "declared_in": {
           "$ref": "#/$defs/id"
         },
+        "doc": {
+          "type": "string",
+          "minLength": 1
+        },
         "namespace": {
           "type": "string",
           "minLength": 1
@@ -236,6 +240,10 @@
         },
         "type": {
           "$ref": "#/$defs/type"
+        },
+        "doc": {
+          "type": "string",
+          "minLength": 1
         },
         "namespace": {
           "type": "string",
@@ -302,6 +310,10 @@
         "returns": {
           "$ref": "#/$defs/type"
         },
+        "doc": {
+          "type": "string",
+          "minLength": 1
+        },
         "namespace": {
           "type": "string",
           "minLength": 1
@@ -351,6 +363,10 @@
         },
         "returns": {
           "$ref": "#/$defs/type"
+        },
+        "doc": {
+          "type": "string",
+          "minLength": 1
         },
         "namespace": {
           "type": "string",

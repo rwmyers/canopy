@@ -72,7 +72,7 @@ pub static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         ),
         tool(
             "get_item",
-            "Show one item: where it is, its type or parameters, its members, its links in both directions, \
+            "Show one item: where it is, its documentation comment, its type or parameters, its members, its links in both directions, \
              and what calls it.",
             json!({"id": id()}),
             &["id"],

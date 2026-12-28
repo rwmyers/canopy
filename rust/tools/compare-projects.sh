@@ -16,6 +16,8 @@ while read -r name skip; do
     python3 "$here/tools/compare-facts.py" "$projects/facts/$name.json" "$temporary/facts.json" || failed=1
   # shellcheck disable=SC2086
   "$canopy" scan "$projects/code/$name" --out "$temporary/$name" ${skip:+$(printf -- '--ignore %s ' $skip)} >/dev/null || failed=1
+  # Python doesn't read documentation comments, so they're left out here. tests/docs.rs covers them
+  sed -i -E 's/, "doc": "([^"\\]|\\.)*"\}(,?)$/}\2/' "$temporary/$name/graph.json"
   if cmp "$temporary/$name/graph.json" "$projects/graphs/$name/graph.json"; then echo "$name: same graph"; else failed=1; fi
 done <<'PROJECTS'
 firmware-v1

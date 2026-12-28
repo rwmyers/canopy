@@ -1,6 +1,7 @@
 //! C++, and C read as if it were C++.
 
 use super::{library, Scanner};
+use crate::docs::Docs;
 use crate::syntax::{count_errors, cut, inside, parse, short, split_first, split_last, squeeze, until, Node, Table};
 use regex::Regex;
 use venation::facts::{Expr, FieldDecl, File, FuncDecl, Heritage, Language, Owner, Param, Ref, Step, Type, TypeDecl};
@@ -219,6 +220,7 @@ fn bind(name: String, r#type: Option<Type>, value: Option<Expr>) -> Step {
 
 /// Reads one file.
 struct Reader<'l> {
+    docs: Docs<'l>,
     language: &'l Cpp,
     out: File,
     type_aliases: Table<Type>,
@@ -453,6 +455,7 @@ impl Reader<'_> {
             owner: scope.owner,
             visibility: scope.owner.and(visibility).map(String::from),
             full: full.clone(),
+            doc: self.doc(node),
         });
         let around = scope.names.join("::");
         let within = full.strip_prefix(&around).unwrap_or(&full);
@@ -467,6 +470,7 @@ impl Reader<'_> {
                     end: item.last_line(),
                     visibility: "public".to_string(),
                     r#type: None,
+                    doc: self.doc(item),
                 });
             }
             return Some(decl);
@@ -529,11 +533,33 @@ impl Reader<'_> {
                     end: node.last_line(),
                     visibility: visibility.filter(|v| !v.is_empty()).unwrap_or("public").to_string(),
                     r#type: Some(kind),
+                    doc: self.doc_of_field(node),
                 });
             }
         } else if name.kind() == "identifier" {
             self.variables.set(scope.full(&name.text()), kind);
         }
+    }
+
+    /// The comment before or after a declaration, which can be inside a `template` or `typedef`.
+    fn doc(&self, node: Node) -> Option<String> {
+        const AROUND: &[&str] =
+            &["template_declaration", "type_definition", "declaration", "field_declaration", "linkage_specification"];
+        let mut whole = node;
+        while let Some(around) = whole.parent().filter(|around| around.is(AROUND)) {
+            whole = around;
+        }
+        self.docs.before(whole.at.start_byte()).or_else(|| self.docs.after(whole.at.end_byte()))
+    }
+
+    /// One statement can declare several fields. What's before it is about all of them.
+    fn doc_of_field(&self, declarator: Node) -> Option<String> {
+        let whole = declarator.parent()?;
+        let end = declarator.at.end_byte();
+        // Its default value isn't part of the declarator
+        let comma = whole.children().into_iter().find(|c| c.kind() == "," && c.at.start_byte() >= end);
+        let own = self.docs.after(comma.unwrap_or(whole).at.end_byte());
+        own.or_else(|| self.docs.before(whole.at.start_byte()))
     }
 
     fn function(&mut self, node: Node, scope: &Scope, visibility: Option<&str>, declarator: Option<Node>) {
@@ -598,6 +624,7 @@ impl Reader<'_> {
             signature: Some(params.iter().map(|param| self.signature(param)).collect()),
             params,
             body: body.map(|body| self.body(node, body, &inner)),
+            doc: self.doc(node),
         };
         self.out.functions.push(decl);
     }
@@ -1120,6 +1147,7 @@ impl Scanner for Cpp {
         let tree = parse(&self.grammar, source);
         let root = Node { at: tree.root_node(), source };
         let mut reader = Reader {
+            docs: Docs::cpp(root),
             language: self,
             out: File { parse_errors: count_errors(root), ..File::default() },
             type_aliases: Table::default(),

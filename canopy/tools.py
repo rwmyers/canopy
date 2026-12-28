@@ -57,7 +57,7 @@ TOOLS = [
          {"query": {"type": "string", "description": "Part of a name, such as Heater or Heater::on"},
           "kinds": {"type": "array", "items": {"enum": KINDS}, "description": "Only these item types"},
           "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "20 if left out"}}, ["query"]),
-    tool("get_item", "Show one item: where it is, its type or parameters, its members, its links in both directions, and what calls it.",
+    tool("get_item", "Show one item: where it is, its documentation comment, its type or parameters, its members, its links in both directions, and what calls it.",
          {"id": ID}, ["id"]),
     tool("get_calls", "Show the calls a method or function makes, in source order, with the branches and loops around them.",
          {"id": ID}, ["id"]),

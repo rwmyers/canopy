@@ -993,8 +993,8 @@ dependencies = [
 
 [[package]]
 name = "venation"
-version = "0.1.0"
-source = "git+file:///home/mezner/src/venation?tag=v0.1.0#374e892d490498b3277505f457cf84b96fa4ac91"
+version = "0.2.0"
+source = "git+file:///home/mezner/src/venation?tag=v0.2.0#9132c9cb2978538f655fee79ca7d3c7276bc21f1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1004,7 +1004,7 @@ dependencies = [
 [[package]]
 name = "venation-core"
 version = "0.1.0"
-source = "git+file:///home/mezner/src/venation?tag=v0.1.0#374e892d490498b3277505f457cf84b96fa4ac91"
+source = "git+file:///home/mezner/src/venation?tag=v0.2.0#9132c9cb2978538f655fee79ca7d3c7276bc21f1"
 
 [[package]]
 name = "version_check"

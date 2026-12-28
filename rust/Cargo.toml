@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 # A tag of the local repo, so a change there reaches canopy only when this names a newer one
-venation = { git = "file:///home/mezner/src/venation", tag = "v0.1.0" }
+venation = { git = "file:///home/mezner/src/venation", tag = "v0.2.0" }
 clap = { version = "4", features = ["derive"] }
 fancy-regex = "0.18"
 include_dir = "0.7"

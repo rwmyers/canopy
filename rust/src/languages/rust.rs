@@ -1,6 +1,7 @@
 //! Rust.
 
 use super::{library, Scanner};
+use crate::docs::Docs;
 use crate::scan::ProjectFiles;
 use crate::syntax::{count_errors, parse, short, split_first, split_last, squeeze, until, Node, Table};
 use regex::Regex;
@@ -144,14 +145,15 @@ fn starts_upper(name: &str) -> bool {
 
 /// Reads one file.
 #[derive(Default)]
-struct Reader {
+struct Reader<'t> {
+    docs: Docs<'t>,
     out: File,
     type_aliases: Table<Type>,
     name_aliases: Table<Ref>,
     variables: Table<Type>,
 }
 
-impl Reader {
+impl Reader<'_> {
     // ---- Types ----
 
     fn type_at(&self, node: Option<Node>, scope: &Scope) -> Type {
@@ -387,6 +389,7 @@ impl Reader {
             owner: None,
             visibility: Some(visibility(node)),
             constructor: None,
+            doc: self.docs.before(node.at.start_byte()),
         });
         let inner = Scope { owner: Some(Owner::Class(decl)), ..self.with_generics(node, scope) };
         let Some(body) = node.get("body") else { return };
@@ -416,10 +419,10 @@ impl Reader {
             }
             _ => {
                 // struct Name(A, pub B);
-                let (mut public, mut count) = ("private", 0);
+                let (mut public, mut start, mut count) = ("private", None, 0);
                 for item in body.named() {
                     if item.kind() == "visibility_modifier" {
-                        public = "public";
+                        (public, start) = ("public", Some(item));
                     } else if item.kind() != "attribute_item" {
                         self.out.fields.push(FieldDecl {
                             owner: decl,
@@ -428,8 +431,9 @@ impl Reader {
                             end: item.last_line(),
                             visibility: public.to_string(),
                             r#type: Some(self.read_type(item, &inner)),
+                            doc: self.docs.before(start.unwrap_or(item).at.start_byte()),
                         });
-                        (public, count) = ("private", count + 1);
+                        (public, start, count) = ("private", None, count + 1);
                     }
                 }
             }
@@ -444,6 +448,7 @@ impl Reader {
             end: node.last_line(),
             visibility,
             r#type,
+            doc: self.docs.before(node.at.start_byte()),
         });
     }
 
@@ -542,6 +547,7 @@ impl Reader {
             r#static: scope.owner.is_some() && !has_self,
             signature: None,
             body: steps,
+            doc: self.docs.before(node.at.start_byte()),
         });
     }
 
@@ -920,7 +926,7 @@ impl Scanner for Rust {
     fn read(&mut self, path: &str, source: &[u8]) -> File {
         let tree = parse(&self.grammar, source);
         let root = Node { at: tree.root_node(), source };
-        let mut reader = Reader::default();
+        let mut reader = Reader { docs: Docs::rust(root), ..Reader::default() };
         reader.items(Some(root), &Scope::module(self.module(path)));
         File {
             parse_errors: count_errors(root),

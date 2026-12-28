@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, inject, test } from "vitest";
 import type { Graph } from "../src/types";
@@ -16,6 +16,26 @@ test("guessed arrows are dashed and unknown ones are gray", async () => {
     expect(unknown.color).not.toBe(certain.color);
     expect(other.errors).toEqual([]);
   } finally { await other.close(); }
+});
+
+test("the details show an item's documentation comment, line by line and as plain text", async () => {
+  const work = join(inject("work"), "documented"), file = join(work, "graph.json");
+  cpSync(join(inject("work"), "canopy-sample-firmware-v1"), work, { recursive: true });
+  const graph = JSON.parse(readFileSync(file, "utf8")) as Graph;
+  const doc = "Keeps the room <b>warm</b>.\n\n  - @see Heater";
+  graph.items.find((i) => i.id === "cpp:app::Thermostat")!.doc = doc;
+  delete graph.items.find((i) => i.id === "cpp:app::Heater")!.doc;
+  writeFileSync(file, JSON.stringify(graph));
+  const s = await Session.open(work);
+  try {
+    await s.pick("Find a class, function or folder", "Thermostat");
+    await s.box("cpp:app::Thermostat").getByText("Thermostat", { exact: true }).first().click();
+    expect(await s.page.locator(".detail-panel .doc").innerText()).toBe(doc);
+    await s.box("cpp:app::Heater").getByText("Heater", { exact: true }).first().click();
+    await expect.poll(() => s.page.locator(".detail-panel h2").innerText()).toBe("Heater");
+    expect(await s.page.locator(".detail-panel .doc").count()).toBe(0);
+    expect(s.errors).toEqual([]);
+  } finally { await s.close(); }
 });
 
 const big = join(inject("work"), "InfiniTime");

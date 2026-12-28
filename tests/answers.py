@@ -1,7 +1,7 @@
 """Writes a graph in the text form of the hand-written answer files.
 
-It covers everything in the graph except the commit and the `end` lines, which
-test_scan.py checks on their own. So equal text means an equal graph.
+It covers everything in the graph except documentation comments, the commit and the `end` lines. The last two
+are checked in test_scan.py. So apart from comments, equal text means an equal graph.
 The order of classes, functions, links and bodies doesn't matter. Everything inside them does.
 """
 

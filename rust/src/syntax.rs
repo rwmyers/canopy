@@ -83,6 +83,26 @@ impl<'t> Node<'t> {
         self.at.field_name_for_child(position as u32)
     }
 
+    /// Every node of these kinds in it, in order, without what's inside them.
+    pub fn find(self, kinds: &[&str]) -> Vec<Self> {
+        let (mut found, mut cursor) = (vec![], self.at.walk());
+        loop {
+            let here = self.with(cursor.node());
+            let is_found = here.is(kinds);
+            if is_found {
+                found.push(here);
+            }
+            if !is_found && cursor.goto_first_child() {
+                continue;
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return found;
+                }
+            }
+        }
+    }
+
     pub fn line(self) -> u64 {
         self.at.start_position().row as u64 + 1
     }

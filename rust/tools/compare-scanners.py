@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -219,6 +220,11 @@ def python_code(rng):
 
 
 @deep
+def without_docs(path):
+    """A graph from Rust as Python makes it, which doesn't read documentation comments."""
+    return re.sub(r', "doc": "(?:[^"\\]|\\.)*"\}(,?)$', r"}\1", path.read_text(encoding="utf-8"), flags=re.M)
+
+
 def python(rng, count, folders):
     files = [(Path(folder), path) for folder in folders for path in sorted(Path(folder).rglob("*.py"))]
     sources = [path.read_bytes() for _, path in files]
@@ -249,7 +255,7 @@ def python(rng, count, folders):
                         print(its["path"], compare.difference(its, theirs))
             broken = sum(1 for file in one["files"] if file.get("parse_errors"))
             done = subprocess.run([BINARY, "scan", root, "--out", place / "out"], capture_output=True)
-            if done.returncode or (place / "out/graph.json").read_bytes() != graph.read_bytes():
+            if done.returncode or without_docs(place / "out/graph.json") != graph.read_text(encoding="utf-8"):
                 wrong += 1
                 print(f"another graph {done.stderr.decode()[-500:]}")
             print(f"{folder.name}: {len(one['files'])} files, {broken} with parse errors")
