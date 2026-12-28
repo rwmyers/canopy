@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import pytest
+import rust_version
 from answers import answer_blocks, blocks
 from test_format import GRAPH
 
@@ -33,6 +34,15 @@ def test_scan_equals_the_answer_file(checkout, tmp_path, name, tag):
     schema.check("graph", graph)
     found, wanted = blocks(graph), answer_blocks((folder / "canopy-answer.txt").read_text())
     assert "\n".join(found) == "\n".join(wanted)
+
+
+def test_the_firmware_with_comments(checkout, tmp_path):
+    folder = checkout("canopy-sample-firmware", "v3")
+    graph = scan(folder, tmp_path / "out")
+    assert blocks(graph) == answer_blocks((folder / "canopy-answer.txt").read_text())
+    found = {i["id"]: i["doc"].replace("\n", "\\n") for i in graph["items"] if "doc" in i}
+    wanted = dict(row.split(" | ", 1) for row in (folder / "canopy-comments.txt").read_text().splitlines())
+    assert found == (wanted if rust_version.PROGRAM else {}), "only the Rust version reads comments"
 
 
 @pytest.mark.parametrize("name", SAMPLES)
