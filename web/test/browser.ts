@@ -28,6 +28,9 @@ export class Session {
   /** Two scans compared. */
   static diff(old: string, now: string): Promise<Session> { return Session.serve(["diff", old, now]); }
 
+  /** A Git repo. */
+  static repo(repo: string, out: string): Promise<Session> { return Session.serve(["serve", repo, "--out", out]); }
+
   private static async serve(args: string[], env: Record<string, string> = {}): Promise<Session> {
     const { server, url, errors } = await start(args, env);
     const requests: string[] = [];

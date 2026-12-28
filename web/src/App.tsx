@@ -1,6 +1,6 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
-import { api, type Proposal, type Saved, type Sides } from "./api";
+import { api, asked, type Proposal, type Saved, type Sides } from "./api";
 import { ChangeList, type Renames } from "./Changed";
 import { ChatBox } from "./ChatBox";
 import { ClassDiagram, type Selection } from "./ClassDiagram";
@@ -14,7 +14,8 @@ import { Model } from "./model";
 import { Picker, searchOptions, startOptions, type Option } from "./Picker";
 import { sequence } from "./sequence";
 import { SequenceDiagram } from "./SequenceDiagram";
-import type { Filters, Suggestion, View } from "./types";
+import type { Filters, Graph, Suggestion, View } from "./types";
+import { Rescan, VersionMenu } from "./Versions";
 import { ViewMenu } from "./ViewMenu";
 import { carryOver, changes, forget, fromView, show, titleOf, toView } from "./views";
 
@@ -25,36 +26,44 @@ const SMALL = 60, MANY = 150;
 export function App() {
   const [model, setModel] = useState<Model | null>(null);
   const [two, setTwo] = useState<Sides | null>(null);
+  const [repo, setRepo] = useState(false);
   const [problem, setProblem] = useState("");
+  const read = () => api.graph().then(({ graph, reads, compare, repo }) => {
+    if (!compare && graph.version > reads) {
+      setProblem(`This graph was made by a newer canopy (format ${graph.version}, and this one reads ${reads}). Update canopy to open it.`);
+    } else open(graph, compare ?? null, !!repo);
+  });
+  const open = (graph: Graph, compare: Sides | null, repo: boolean) => {
+    setModel(new Model(graph)); setTwo(compare); setRepo(repo);
+    document.title = `${graph.project} – canopy`;
+  };
   useEffect(() => {
-    api.graph().then(({ graph, reads, compare }) => {
-      if (!compare && graph.version > reads) {
-        setProblem(`This graph was made by a newer canopy (format ${graph.version}, and this one reads ${reads}). Update canopy to open it.`);
-      } else {
-        setModel(new Model(graph));
-        setTwo(compare ?? null);
-        document.title = `${graph.project} – canopy`;
-      }
-    }, (e: Error) => setProblem(e.message));
+    (asked ? api.compareVersions(asked, [], true).then(({ graph, compare }) => open(graph, compare, true)) : read()).catch((e: Error) => setProblem(e.message));
   }, []);
-  if (problem) return <main className="message"><h1>canopy can’t open this</h1><p>{problem}</p></main>;
-  if (!model) return <main className="message"><p>Reading the graph…</p></main>;
-  return <ReactFlowProvider>{two ? <Compared first={model} two={two} /> : <Workspace model={model} />}</ReactFlowProvider>;
+  if (problem) return <main className="message"><h1>canopy can’t open this</h1><p>{problem}</p>{asked && <p><a href="/">Open the code as it is now</a></p>}</main>;
+  if (!model) return <main className="message"><p>{asked ? "Scanning both versions…" : "Reading the graph…"}</p></main>;
+  return <ReactFlowProvider>{two ? <Compared first={model} from={two} /> : <Workspace model={model} rescan={repo ? () => api.scan().then(read) : undefined} />}</ReactFlowProvider>;
 }
 
 interface Comparing { two: Sides; renames: Renames; problem: string; settle: () => void }
+/** A repo's versions can be compared, and a graph file that stands alone can't. */
+const ofRepo = (two: Sides) => two.old.version !== undefined;
 
 /** Two scans. Accepting a rename compares them again. */
-function Compared({ first, two }: { first: Model; two: Sides }) {
-  const [model, setModel] = useState(first);
+function Compared({ first, from }: { first: Model; from: Sides }) {
+  const [{ model, two }, setFound] = useState({ model: first, two: from });
   const [refused, setRefused] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const accepted = model.graph.renames!;
   const again = (renames: [string, string][]) => {
     setBusy(true);
-    api.compare(renames).then(({ graph }) => { setModel(new Model(graph)); setProblem(""); }, (e: Error) => setProblem(e.message)).finally(() => setBusy(false));
+    // The same commits as before, even if a branch has moved on since
+    const answer: Promise<{ graph: Graph; compare?: Sides }> = ofRepo(two)
+      ? api.compareVersions({ old: two.old.id!, new: two.new.id! }, renames, false).then(({ graph }) => ({ graph })) : api.compare(renames);
+    answer.then(({ graph }) => { setFound({ model: new Model(graph), two }); setProblem(""); }, (e: Error) => setProblem(e.message)).finally(() => setBusy(false));
   };
+  const rescan = () => api.compareVersions(asked!, [], true).then(({ graph, compare }) => setFound({ model: new Model(graph), two: compare }));
   const key = (s: Suggestion) => `${s.from} ${s.to}`;
   const suggestions = useMemo(() => model.graph.suggestions!.filter((s) => !refused.includes(key(s))), [model, refused]);
   const comparing: Comparing = {
@@ -66,7 +75,7 @@ function Compared({ first, two }: { first: Model; two: Sides }) {
       undo: (one) => again(accepted.filter((r) => r[0] !== one[0])),
     },
   };
-  return <Workspace model={model} comparing={comparing} />;
+  return <Workspace model={model} comparing={comparing} rescan={ofRepo(two) ? rescan : undefined} />;
 }
 
 /** Keys typed into a box with text in it belong to that box. */
@@ -74,7 +83,8 @@ const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement &&
   (e.target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(e.target.tagName) ||
     (e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.value !== ""));
 
-function Workspace({ model, comparing }: { model: Model; comparing?: Comparing }) {
+/** `rescan` is there if the page is about a repo. */
+function Workspace({ model, comparing, rescan }: { model: Model; comparing?: Comparing; rescan?: () => Promise<void> }) {
   // A comparison starts with what changed
   const [fresh, freshSequence] = useMemo(() => comparing ? [{ ...FRESH, only: "near" as const }, { ...FRESH_SEQUENCE, only: "near" as const }] : [FRESH, FRESH_SEQUENCE], [!comparing]);
   const [history, change] = useReducer(step, { past: [], now: fresh, future: [] });
@@ -93,12 +103,12 @@ function Workspace({ model, comparing }: { model: Model; comparing?: Comparing }
     return comparing ? narrow(model, all, doc.only, doc.skip) : all;
   }, [model, doc.filters, doc.hidden, doc.known, doc.view, doc.only, doc.skip]);
   const [look, setLook] = useState<{ box: string }>();
-  // Once a rename is accepted, what the diagram is about may have another id
+  // What was selected may be gone after another scan. And once a rename is accepted, what the diagram is about may have another id
   useEffect(() => {
+    select(null);
     if (!comparing) return;
     const ids = new Map(model.graph.items.flatMap((i): [string, string][] => (i.was?.id ? [[i.was.id, i.id]] : [])));
     if (ids.size) change({ type: "renamed", ids });
-    select(null);
   }, [model]);
   const inSequence = doc.diagram === "sequence";
   const seq = useMemo(() => inSequence && doc.start ? sequence(model, { start: doc.start, depth: doc.depth, filters: doc.filters, hidden: doc.hidden, changes: !!comparing && doc.only !== "all" }) : null,
@@ -220,6 +230,8 @@ function Workspace({ model, comparing }: { model: Model; comparing?: Comparing }
           : <Picker key="find" label="Find a class, function or folder" placeholder="Find a class, function or folder" options={search} onPick={goTo} />}
         {!comparing && <ViewMenu saved={saved} current={view?.name ?? null} edited={edited} canSave={scoped && boxes > 0}
           onOpen={openView} onSave={saveView} onDelete={deleteView} />}
+        {rescan && <VersionMenu two={comparing?.two} />}
+        {rescan && <Rescan again={rescan} failed={setProblem} />}
         <div className="buttons">
           <button onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">Undo</button>
           <button onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -280,6 +292,7 @@ function Workspace({ model, comparing }: { model: Model; comparing?: Comparing }
             <div className="start">
               <h2>{boxes} boxes match</h2>
               <p>That’s too many to read. Add a filter on the left, or look around one class.</p>
+              {comparing && doc.only === "near" && <button className="go" onClick={() => commit({ only: "changes" })}>Show only what changed, without its neighbors</button>}
               <button className="go" onClick={() => setDrawMany(true)}>Draw them anyway</button>
             </div>
           ) : comparing && !model.changesIn.size && !boxes ? (
@@ -308,10 +321,11 @@ function Workspace({ model, comparing }: { model: Model; comparing?: Comparing }
   );
 }
 
-/** Which two scans these are: by commit, or else by the folder they're in. */
+/** Which two scans these are: by version or commit, or else by the folder they're in. */
 function Versions({ model, two }: { model: Model; two: Sides }) {
   const { old, commit, project } = model.graph;
   const byCommit = commit && old!.commit && commit !== old!.commit;
   const folder = (side: Sides["old"]) => side.target.slice(side.target.lastIndexOf("/") + 1);
+  if (two.old.name) return <h1 title={`${two.old.name} (${old!.commit})\n${two.new.name} (${commit})`}>{project}<small>{two.old.name} → {two.new.name}</small></h1>;
   return <h1 title={`${two.old.target}\n${two.new.target}`}>{project}<small>{byCommit ? `${old!.commit} → ${commit}` : `${folder(two.old)} → ${folder(two.new)}`}</small></h1>;
 }

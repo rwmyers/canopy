@@ -3,16 +3,17 @@
 use crate::files::Target;
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::Arc;
 
 pub struct Comparison {
-    pub old: Target,
-    pub new: Target,
+    pub old: Arc<Target>,
+    pub new: Arc<Target>,
 }
 
 impl Comparison {
     /// Each one is a target directory or a graph file.
     pub fn open(old: &Path, new: &Path) -> Result<Comparison, String> {
-        Ok(Comparison { old: Target::open_either(old)?, new: Target::open_either(new)? })
+        Ok(Comparison { old: Arc::new(Target::open_either(old)?), new: Arc::new(Target::open_either(new)?) })
     }
 
     /// Both graphs as one, as venation's `DIFF.md` has it. `renames` pairs old ids with new ones.

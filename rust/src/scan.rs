@@ -1,10 +1,10 @@
-//! Reads a folder: which files count, and what each language finds in them.
+//! Reads a folder, or one as it was in a commit: which files count, and what each language finds in them.
 
 use crate::languages;
+use crate::repo::{git, Commit};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use venation::facts::Facts;
 
 /// Bundled libraries and build output, as folder names anywhere in the project
@@ -15,10 +15,44 @@ pub const IGNORE: &[&str] = &[
 /// Code can be nested deeply, and the scanners follow it with recursion
 const STACK: usize = 1 << 30;
 
+/// Where code is read from.
+pub enum Code<'c> {
+    /// A folder as it is now. `new_files` are those that Git doesn't track yet, and isn't told to ignore either
+    Folder { root: &'c Path, new_files: bool },
+    Commit(&'c Commit),
+}
+
+impl Code<'_> {
+    fn files(&self) -> Vec<PathBuf> {
+        match self {
+            Code::Folder { root, new_files } => list_files(root, *new_files),
+            Code::Commit(commit) => commit.paths(),
+        }
+    }
+
+    fn read(&self, path: &Path) -> Result<Vec<u8>, String> {
+        match self {
+            Code::Folder { root, .. } => std::fs::read(root.join(path)).map_err(|error| error.to_string()),
+            Code::Commit(commit) => commit.read(path).ok_or_else(|| "Git doesn't have it here".to_string()),
+        }
+    }
+
+    /// The commit it's from, and if there's more in it than in that commit.
+    fn commit(&self, found: &Facts) -> Option<String> {
+        match self {
+            Code::Folder { root, new_files } => {
+                let new = if *new_files { untracked(root) } else { vec![] };
+                commit(root, found.files.iter().any(|file| new.contains(&PathBuf::from(&file.path))))
+            }
+            Code::Commit(commit) => Some(commit.short()),
+        }
+    }
+}
+
 /// The files of a project that aren't ignored.
 pub struct ProjectFiles<'p> {
     pub name: &'p str,
-    folder: &'p Path,
+    code: &'p Code<'p>,
     /// How it's shown, and where it is below the folder. Sorted.
     files: Vec<(String, PathBuf)>,
 }
@@ -30,16 +64,8 @@ impl ProjectFiles<'_> {
 
     pub fn read(&self, path: &str) -> Option<Vec<u8>> {
         let at = self.files.binary_search_by(|(shown, _)| shown.as_str().cmp(path)).ok()?;
-        std::fs::read(self.folder.join(&self.files[at].1)).ok()
+        self.code.read(&self.files[at].1).ok()
     }
-}
-
-/// Runs Git without letting it write to the scanned repo or run that repo's hooks.
-pub(crate) fn git(folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let mut command = Command::new("git");
-    command.args(["-c", "core.fsmonitor=false", "-C"]).arg(folder).args(args).env("GIT_OPTIONAL_LOCKS", "0");
-    let done = command.output().ok()?;
-    done.status.success().then_some(done.stdout)
 }
 
 /// Every file below a folder, except Git's own.
@@ -57,15 +83,25 @@ fn walk(folder: &Path, below: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The names in a list from Git.
+fn names(list: Option<Vec<u8>>) -> Vec<PathBuf> {
+    let list = list.unwrap_or_default();
+    let names = list.split(|byte| *byte == 0).filter(|name| !name.is_empty());
+    names.map(|name| PathBuf::from(OsStr::from_bytes(name))).collect()
+}
+
+fn untracked(folder: &Path) -> Vec<PathBuf> {
+    names(git(folder, &["ls-files", "-z", "--others", "--exclude-standard"]))
+}
+
 /// What Git tracks, or every file if there's no Git.
-fn list_files(folder: &Path) -> Vec<PathBuf> {
-    let mut found = vec![];
-    match git(folder, &["ls-files", "-z"]).filter(|tracked| !tracked.is_empty()) {
-        Some(tracked) => {
-            let names = tracked.split(|byte| *byte == 0).filter(|name| !name.is_empty());
-            found.extend(names.map(|name| PathBuf::from(OsStr::from_bytes(name))));
-        }
-        None => walk(folder, Path::new(""), &mut found),
+fn list_files(folder: &Path, new_files: bool) -> Vec<PathBuf> {
+    let mut found = names(git(folder, &["ls-files", "-z"]));
+    if new_files {
+        found.extend(untracked(folder));
+    }
+    if found.is_empty() {
+        walk(folder, Path::new(""), &mut found);
     }
     let Ok(root) = folder.canonicalize() else { return vec![] };
     found.retain(|path| folder.join(path).canonicalize().is_ok_and(|real| real.is_file() && real.starts_with(&root)));
@@ -170,19 +206,19 @@ impl Ignore {
     }
 }
 
-fn commit(folder: &Path) -> Option<String> {
+fn commit(folder: &Path, more: bool) -> Option<String> {
     let head = git(folder, &["rev-parse", "--short=7", "HEAD"]).filter(|head| !head.is_empty())?;
     let changed = git(folder, &["status", "--porcelain", "--untracked-files=no", "--", "."]);
-    let dirty = if changed.is_some_and(|changed| !changed.is_empty()) { "-dirty" } else { "" };
+    let dirty = if more || changed.is_some_and(|changed| !changed.is_empty()) { "-dirty" } else { "" };
     Some(String::from_utf8_lossy(&head).trim().to_string() + dirty)
 }
 
-fn read_all(folder: &Path, name: &str, ignore: &Ignore) -> Result<Facts, String> {
-    let listed = list_files(folder).into_iter().map(|path| (path.to_string_lossy().into_owned(), path));
+fn read_all(code: &Code, name: &str, ignore: &Ignore) -> Result<Facts, String> {
+    let listed = code.files().into_iter().map(|path| (path.to_string_lossy().into_owned(), path));
     let mut files: Vec<_> = listed.filter(|(shown, _)| !ignore.has(shown)).collect();
     files.sort();
     files.dedup();
-    let project = ProjectFiles { name, folder, files };
+    let project = ProjectFiles { name, code, files };
     let mut known = languages::load(&project);
     let mut facts = Facts { project: name.to_string(), commit: None, languages: vec![], files: vec![] };
     let mut used = vec![false; known.len()];
@@ -194,7 +230,7 @@ fn read_all(folder: &Path, name: &str, ignore: &Ignore) -> Result<Facts, String>
         if path.to_str().is_none() {
             return Err(format!("{shown} has a name that isn't UTF-8. Rename it, or ignore it."));
         }
-        let source = std::fs::read(folder.join(path)).map_err(|error| format!("{shown} can't be read: {error}"))?;
+        let source = code.read(path).map_err(|error| format!("{shown} can't be read: {error}"))?;
         let mut found = known[at].read(shown, &source);
         found.path = shown.clone();
         found.language = known[at].language().name;
@@ -207,18 +243,18 @@ fn read_all(folder: &Path, name: &str, ignore: &Ignore) -> Result<Facts, String>
         language.finish(&mut files);
     }
     facts.languages = known.iter().zip(used).filter(|(_, used)| *used).map(|(l, _)| l.language()).collect();
-    facts.commit = commit(folder);
+    facts.commit = code.commit(&facts);
     Ok(facts)
 }
 
 /// Everything the scanners find in a folder. Call it from `deep`, and drop what it returns there.
 pub fn read_folder<S: AsRef<str>>(folder: &Path, name: &str, ignore: &[S]) -> Result<Facts, String> {
-    read_all(folder, name, &Ignore::new(ignore))
+    read_all(&Code::Folder { root: folder, new_files: false }, name, &Ignore::new(ignore))
 }
 
 /// The graph file's text. Call it from `deep`.
-pub fn graph<S: AsRef<str>>(folder: &Path, name: &str, ignore: &[S]) -> Result<String, String> {
-    Ok(venation::link::link(&read_folder(folder, name, ignore)?)?.text())
+pub fn graph<S: AsRef<str>>(code: &Code, name: &str, ignore: &[S]) -> Result<String, String> {
+    Ok(venation::link::link(&read_all(code, name, &Ignore::new(ignore))?)?.text())
 }
 
 /// Runs something with room for deeply nested code, such as a long `else if` or sum.

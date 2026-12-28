@@ -1,8 +1,9 @@
-//! `canopy open`: serves the web UI and a target directory on this machine.
+//! Serves the web UI on this machine, for a target directory, two of them or a repo.
 
 use crate::chat::{reason, Chat};
 use crate::compare::Comparison;
 use crate::files::{Problem, Target, VERSION};
+use crate::versions::{Repository, Trouble};
 use include_dir::{include_dir, Dir};
 use serde_json::{json, Value};
 use std::io::Read;
@@ -114,7 +115,8 @@ fn page(path: &str) -> Result<Answer, (u16, String)> {
 
 /// What the page is about.
 enum Shown {
-    One { target: Target, chat: Chat },
+    /// A scan. With a repo, it can be made again, and versions can be compared
+    One { target: Arc<Target>, chat: Box<Chat>, repo: Option<Repository> },
     Two(Comparison),
 }
 
@@ -127,9 +129,17 @@ pub struct Server {
 impl Server {
     /// Without a port, it's `usual` or else any free one.
     pub fn new(target: &Path, host: &str, port: Option<u16>, usual: u16) -> Result<Server, String> {
-        let target = Target::open(target)?;
-        let chat = Chat::new(&target.folder)?;
-        Server::listen(Shown::One { target, chat }, host, port, usual)
+        Server::one(Arc::new(Target::open(target)?), None, host, port, usual)
+    }
+
+    /// The same for a repo.
+    pub fn repository(repo: Repository, host: &str, port: Option<u16>, usual: u16) -> Result<Server, String> {
+        Server::one(repo.now.clone(), Some(repo), host, port, usual)
+    }
+
+    fn one(target: Arc<Target>, repo: Option<Repository>, host: &str, port: Option<u16>, usual: u16) -> Result<Server, String> {
+        let chat = Box::new(Chat::new(&target.folder)?);
+        Server::listen(Shown::One { target, chat, repo }, host, port, usual)
     }
 
     /// The same for the differences between two scans.
@@ -216,15 +226,21 @@ impl Server {
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let path = decode(path);
         let (target, chat) = match &self.shown {
-            Shown::One { target, chat } => (target, chat),
+            Shown::One { target, chat, repo } => {
+                if let Some(answer) = repo.as_ref().and_then(|repo| versions(repo, request, &path, query)) {
+                    return answer;
+                }
+                (target, chat)
+            }
             Shown::Two(two) => return compare(two, request, &path, query),
         };
+        let repo = if matches!(&self.shown, Shown::One { repo: Some(_), .. }) { r#", "repo": true"# } else { "" };
         let views = || give(json!({"views": target.views()}));
         match (request.method().clone(), path.as_str()) {
             (Method::Get, "/api/graph") => {
                 let graph = target.graph().map_err(Problem::Broken)?;
                 let folder = json!(target.code);
-                give(format!(r#"{{"reads": {VERSION}, "folder": {folder}, "graph": {}}}"#, graph.text))
+                give(format!(r#"{{"reads": {VERSION}, "folder": {folder}{repo}, "graph": {}}}"#, graph.text))
             }
             (Method::Get, "/api/source") => give(json!({"places": target.source(&asked(query, "id"))?})),
             (Method::Get, "/api/views") => views(),
@@ -269,6 +285,39 @@ fn rest(request: &Request, path: &str) -> Result<Answer, (u16, String)> {
     if reads && !path.starts_with("/api/") { page(path) } else { refuse(404, "There's nothing here.") }
 }
 
+fn renames(asked: &mut Value) -> Result<Vec<(String, String)>, (u16, String)> {
+    let why = "Expected a list of renames, each with an old and a new id.";
+    serde_json::from_value(asked["renames"].take()).or_else(|_| refuse(400, why))
+}
+
+/// Requests that only a repo answers. None if it's about something else.
+fn versions(repo: &Repository, request: &mut Request, path: &str, query: &str) -> Option<Result<Answer, (u16, String)>> {
+    let broken = |why| (500, why);
+    let compared = |request: &mut Request| {
+        let mut asked = body(request)?;
+        let renames = renames(&mut asked)?;
+        if ["old", "new"].iter().any(|side| !asked[side].is_string() && !asked[side].is_null()) {
+            return refuse(400, "A version is a name, or null for the code as it is now.");
+        }
+        let two = [asked["old"].as_str(), asked["new"].as_str()];
+        give(repo.compare(two, &renames, asked["scan"] == true).map_err(|trouble| match trouble {
+            Trouble::Asked(why) => (400, why),
+            Trouble::Failed(why) => (500, why),
+        })?)
+    };
+    Some(match (request.method().clone(), path) {
+        (Method::Get, "/api/versions") => repo.versions().map_err(broken).and_then(give),
+        // Both of these can write to the target, so they're not for reading, which any page may ask for
+        (Method::Post, "/api/scan") => repo.scan().map_err(broken).and_then(|()| give("{}")),
+        (Method::Post, "/api/compare") => compared(request),
+        (Method::Get, "/api/source") if !asked(query, "side").is_empty() => {
+            let side = repo.side(&asked(query, "version")).map_err(|why| (404, why));
+            side.and_then(|side| give(json!({"places": side.source_as_scanned(&asked(query, "id"))?})))
+        }
+        _ => return None,
+    })
+}
+
 /// Requests about two scans. They have no saved views and no chat.
 fn compare(two: &Comparison, request: &mut Request, path: &str, query: &str) -> Result<Answer, (u16, String)> {
     match (request.method().clone(), path) {
@@ -279,9 +328,7 @@ fn compare(two: &Comparison, request: &mut Request, path: &str, query: &str) -> 
         }
         // It changes nothing. The renames are in the body because there can be many
         (Method::Post, "/api/compare") => {
-            let Ok(renames) = serde_json::from_value::<Vec<(String, String)>>(body(request)?["renames"].take()) else {
-                return refuse(400, "Expected a list of renames, each with an old and a new id.");
-            };
+            let renames = renames(&mut body(request)?)?;
             give(format!(r#"{{"graph": {}}}"#, two.graph(&renames).map_err(Problem::Bad)?))
         }
         (Method::Get, "/api/source") => {

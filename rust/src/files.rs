@@ -1,6 +1,7 @@
 //! The files in a target directory: project.json, graph.json and the saved views.
 
-use crate::scan::{self, IGNORE};
+use crate::repo::{git, Commit};
+use crate::scan::{self, Code, IGNORE};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -64,10 +65,10 @@ pub struct Project {
     version: u64,
     pub name: String,
     pub folder: PathBuf,
-    ignore: Vec<String>,
+    pub ignore: Vec<String>,
 }
 
-fn load_project(target: &Path) -> Result<Option<Project>, String> {
+pub(crate) fn load_project(target: &Path) -> Result<Option<Project>, String> {
     let path = target.join("project.json");
     if !path.exists() {
         return Ok(None);
@@ -82,7 +83,7 @@ fn load_project(target: &Path) -> Result<Option<Project>, String> {
 }
 
 /// The real path, as far as it exists.
-fn resolve(path: &Path) -> PathBuf {
+pub(crate) fn resolve(path: &Path) -> PathBuf {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut found = PathBuf::new();
     for part in path.components() {
@@ -98,9 +99,25 @@ fn resolve(path: &Path) -> PathBuf {
     found
 }
 
+/// Scans code, and checks what comes out.
+pub(crate) fn make(code: &Code, project: &Project) -> Result<String, String> {
+    let graph = scan::deep(|| scan::graph(code, &project.name, &project.ignore))?;
+    // The proven check, so a mistake in linking can't reach the diagrams unseen
+    if let Some(broken) = venation::check::check(graph.as_bytes())?.broken {
+        let why = venation::check::meaning(&broken.problem.rule);
+        return Err(format!("canopy made a graph that's wrong, at {}: {why}. Nothing was written.", broken.place));
+    }
+    Ok(graph)
+}
+
 /// Scans a folder and writes the target directory. Without a folder, it's the one that was scanned before.
 /// `ignore` adds to the list of what to skip. It gives the graph's text.
 pub fn scan(folder: Option<&Path>, target: &Path, ignore: &[String]) -> Result<String, String> {
+    scan_all(folder, target, ignore, false)
+}
+
+/// The same, with a choice about files that Git doesn't track yet.
+pub fn scan_all(folder: Option<&Path>, target: &Path, ignore: &[String], new_files: bool) -> Result<String, String> {
     let target = resolve(target);
     let before = load_project(&target)?;
     let folder = match (folder, &before) {
@@ -148,12 +165,7 @@ pub fn scan(folder: Option<&Path>, target: &Path, ignore: &[String]) -> Result<S
             project.ignore.push(pattern.clone());
         }
     }
-    let graph = scan::deep(|| scan::graph(&folder, &project.name, &project.ignore))?;
-    // The proven check, so a mistake in linking can't reach the diagrams unseen
-    if let Some(broken) = venation::check::check(graph.as_bytes())?.broken {
-        let why = venation::check::meaning(&broken.problem.rule);
-        return Err(format!("canopy made a graph that's wrong, at {}: {why}. Nothing was written.", broken.place));
-    }
+    let graph = make(&Code::Folder { root: &folder, new_files }, &project)?;
     std::fs::create_dir_all(target.join("views")).map_err(|error| format!("{place} can't be made: {error}"))?;
     write(&target.join("project.json"), &pretty(&project))?;
     write(&target.join("graph.json"), &graph)?;
@@ -295,6 +307,8 @@ pub struct Target {
     graph_file: PathBuf,
     /// The folder that was scanned. None for a graph file that stands alone
     pub code: Option<PathBuf>,
+    /// The commit that was scanned, if it wasn't the folder as it was then
+    commit: Option<Commit>,
     /// The graph, and when its file was written.
     read: Mutex<(Option<SystemTime>, Arc<Graph>)>,
 }
@@ -307,7 +321,7 @@ impl Target {
             let folder = folder.display();
             return Err(format!("{folder} holds no scan yet. Run: canopy scan <folder> --out {folder}"));
         };
-        let target = Target { graph_file: real.join("graph.json"), folder: real, code: Some(project.folder), read: Mutex::default() };
+        let target = Target { graph_file: real.join("graph.json"), folder: real, code: Some(project.folder), commit: None, read: Mutex::default() };
         target.graph()?;
         Ok(target)
     }
@@ -322,7 +336,15 @@ impl Target {
         if file.file_name().is_some_and(|name| name == "graph.json") && folder.join("project.json").exists() {
             return Target::open(&folder);
         }
-        let target = Target { graph_file: file, folder, code: None, read: Mutex::default() };
+        let target = Target { graph_file: file, folder, code: None, commit: None, read: Mutex::default() };
+        target.graph()?;
+        Ok(target)
+    }
+
+    /// The graph file of a commit. Its source comes from Git.
+    pub(crate) fn of_commit(graph_file: PathBuf, code: &Path, commit: Commit) -> Result<Target, String> {
+        let folder = graph_file.parent().unwrap_or(Path::new("/")).to_path_buf();
+        let target = Target { graph_file, folder, code: Some(code.to_path_buf()), commit: Some(commit), read: Mutex::default() };
         target.graph()?;
         Ok(target)
     }
@@ -354,7 +376,7 @@ impl Target {
         let commit = self.graph().map_err(Problem::Broken)?.commit.clone();
         // One that ends in -dirty isn't what was scanned
         let commit = commit.filter(|commit| !commit.is_empty() && commit.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        self.read_source(id, |file| scan::git(self.code.as_ref()?, &["show", &format!("{}:./{file}", commit.as_ref()?)]))
+        self.read_source(id, |file| git(self.code.as_ref()?, &["cat-file", "blob", &format!("{}:./{file}", commit.as_ref()?)]))
     }
 
     fn read_source(&self, id: &str, committed: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<Source>, Problem> {
@@ -366,13 +388,13 @@ impl Target {
         let root = resolve(code);
         let read = |place: &Place| {
             let path = root.join(&place.file).canonicalize().ok().filter(|path| path.starts_with(&root) && path.is_file());
-            let there = path.and_then(|path| {
+            let there = path.filter(|_| self.commit.is_none()).and_then(|path| {
                 let changed = path.metadata().and_then(|about| about.modified()).is_ok_and(|written| written > scanned);
                 Some((std::fs::read(path).ok()?, changed))
             });
             let there = match there {
                 Some((content, false)) => Some((content, false)),
-                other => committed(&place.file).map(|content| (content, false)).or(other),
+                other => self.committed(&place.file).or_else(|| committed(&place.file)).map(|content| (content, false)).or(other),
             };
             let Some((content, changed)) = there else {
                 return Source { place: place.clone(), missing: true, lines: vec![], cut: 0, changed: false };
@@ -384,7 +406,15 @@ impl Target {
             let lines = lines(&text).skip(place.line as usize - 1).take(count).map(String::from).collect();
             Source { place: place.clone(), missing: false, lines, cut: end - last, changed }
         };
-        Ok(graph.items[at].at.iter().map(read).collect())
+        let found = graph.items[at].at.iter().map(read).collect();
+        if let Some(commit) = &self.commit {
+            commit.rest();
+        }
+        Ok(found)
+    }
+
+    fn committed(&self, file: &str) -> Option<Vec<u8>> {
+        self.commit.as_ref()?.read(Path::new(file))
     }
 
     // ---- Saved views ----

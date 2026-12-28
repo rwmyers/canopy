@@ -35,6 +35,20 @@ That prints an address for your browser. It only answers on this machine. From a
 
 A scan from before the format was called `venation` has to be made again, with `canopy scan --out` and its folder. Saved views stay as they are.
 
+### A Git repo
+
+`canopy serve` scans a repo as it is now and opens it, in one step. Only the Rust version has it.
+
+```bash
+rust/target/release/canopy serve ~/some/repo
+```
+
+- It includes edits and new files that aren't committed, but not what `.gitignore` leaves out. “Rescan” reads the code again and keeps the diagram as you left it.
+- “Compare” shows what changed between any two versions: a branch, a tag, a commit or the code as it is now. It suggests what your branch changed since it left `main` (or `master`), or on that branch itself, your last changes. The address in the browser names both versions, so you can bookmark it.
+- Older versions come straight from Git's objects. Nothing is checked out, and nothing in the repo is written.
+- The graphs and saved views go to `~/.local/share/canopy/<name>`, or to `--out TARGET`. That's a normal target, so `canopy open` works on it too. Scanned commits are kept in its `commits` folder, which you can delete at any time.
+- `--ignore src/libs` leaves something out of every version.
+
 ### What changed
 
 `canopy diff` shows what changed between two scans, in the same diagrams. Only the Rust version has it. Keep the older scan by giving the newer one another target:
@@ -57,7 +71,7 @@ A `graph.json` works in place of a target, but without source code.
 - A renamed class or method counts as removed and added, until you say it's the same one. Likely ones are listed. Nothing remembers that after you close it.
 - The details show both sources as one. If the code has changed since the older scan, canopy reads it from Git. If it wasn't committed, the page says that the lines may be off.
 
-There are no saved views and no chat here. Venation finds the differences, and its `DIFF.md` says exactly what counts.
+There are no saved views and no chat in a comparison. Venation finds the differences, and its `DIFF.md` says exactly what counts.
 
 ### Chat
 

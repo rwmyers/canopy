@@ -6,6 +6,7 @@ use canopy::files::{self, Graph};
 use canopy::scan::{self, deep, IGNORE};
 use canopy::server::{is_local, Server};
 use canopy::tools;
+use canopy::versions::Repository;
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -60,6 +61,26 @@ enum Command {
         #[arg(long)]
         summary: bool,
     },
+    /// Scan a Git repo as it is now and serve the web UI for it, which can also compare its versions
+    ///
+    /// It includes edits and new files that aren't committed. The page can scan again, and compare any branch, tag
+    /// or commit with another one or with the code as it is now. It never writes to the repo.
+    Serve {
+        /// The repo, or a folder in it
+        repo: PathBuf,
+        /// Where to keep the graphs and saved views. Its own folder below ~/.local/share/canopy by default
+        #[arg(long, value_name = "TARGET")]
+        out: Option<PathBuf>,
+        /// Also skip this folder or file. Remembered in project.json
+        #[arg(long, value_name = "PATTERN")]
+        ignore: Vec<String>,
+        /// Address to listen on. Only this machine by default
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// 8421 by default, or any free one if that's taken
+        #[arg(long)]
+        port: Option<u16>,
+    },
     /// Show or change the CLI that the chat box runs
     ///
     /// It runs once per message. It needs to print an answer and to work with MCP. These words are filled in:
@@ -102,6 +123,7 @@ fn main() -> ExitCode {
         Command::Scan { folder, out, ignore } => scan(folder.as_deref(), &out, &ignore),
         Command::Open { target, host, port } => open(&target, &host, port),
         Command::Diff { old, new, host, port, summary } => diff(&old, &new, &host, port, summary),
+        Command::Serve { repo, out, ignore, host, port } => serve_repo(&repo, out.as_deref(), &ignore, &host, port),
         Command::Cli(change) => configure(change),
         Command::Mcp { target, proposals } => tools::serve(&target, proposals),
         Command::Facts { folder, ignore } => facts(&folder, &ignore),
@@ -116,7 +138,18 @@ fn main() -> ExitCode {
 }
 
 fn scan(folder: Option<&Path>, target: &Path, ignore: &[String]) -> Result<(), String> {
-    let graph = Graph::read(files::scan(folder, target, ignore)?)?;
+    describe(&Graph::read(files::scan(folder, target, ignore)?)?);
+    Ok(())
+}
+
+fn serve_repo(repo: &Path, out: Option<&Path>, ignore: &[String], host: &str, port: Option<u16>) -> Result<(), String> {
+    let repo = Repository::open(repo, out, ignore)?;
+    describe(&*repo.now.graph()?);
+    println!("Graphs and saved views are in {}", repo.now.folder.display());
+    serve(Server::repository(repo, host, port, PORT)?, host)
+}
+
+fn describe(graph: &Graph) {
     let count = |kind| graph.items.iter().filter(|item| item.kind == kind).count();
     println!(
         "{}: {} files, {} classes, {} fields, {} methods, {} functions",
@@ -135,7 +168,6 @@ fn scan(folder: Option<&Path>, target: &Path, ignore: &[String]) -> Result<(), S
             println!("  {}: {}", file.path, file.parse_errors);
         }
     }
-    Ok(())
 }
 
 fn facts(folder: &Path, ignore: &[String]) -> Result<(), String> {
