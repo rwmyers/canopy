@@ -35,7 +35,7 @@ impl ProjectFiles<'_> {
 }
 
 /// Runs Git without letting it write to the scanned repo or run that repo's hooks.
-fn git(folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
+pub(crate) fn git(folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let mut command = Command::new("git");
     command.args(["-c", "core.fsmonitor=false", "-C"]).arg(folder).args(args).env("GIT_OPTIONAL_LOCKS", "0");
     let done = command.output().ok()?;

@@ -2,7 +2,8 @@ import type { Box, Edge, Model } from "./model";
 import type { Filters, Item } from "./types";
 
 export interface Shown {
-  boxes: { box: Box; members: Item[] }[];
+  /** `rest` is how many members a comparison leaves out because they're the same */
+  boxes: { box: Box; members: Item[]; rest?: number }[];
   edges: Edge[];
   /** Every item that matches the filters, hidden or not. This is what a saved view remembers. */
   matched: Set<string>;

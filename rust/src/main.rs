@@ -1,6 +1,7 @@
 //! The canopy command.
 
 use canopy::chat::{settings_file, Settings};
+use canopy::compare::Comparison;
 use canopy::files::{self, Graph};
 use canopy::scan::{self, deep, IGNORE};
 use canopy::server::{is_local, Server};
@@ -43,6 +44,22 @@ enum Command {
         #[arg(long)]
         port: Option<u16>,
     },
+    /// Show what changed between two scans, in class and sequence diagrams
+    Diff {
+        /// The target directory of the older scan, or its graph.json
+        old: PathBuf,
+        /// The same for the newer one
+        new: PathBuf,
+        /// Address to listen on. Only this machine by default
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// 8421 by default, or any free one if that's taken
+        #[arg(long)]
+        port: Option<u16>,
+        /// Only print how much changed
+        #[arg(long)]
+        summary: bool,
+    },
     /// Show or change the CLI that the chat box runs
     ///
     /// It runs once per message. It needs to print an answer and to work with MCP. These words are filled in:
@@ -84,6 +101,7 @@ fn main() -> ExitCode {
     let done = match Canopy::parse().command {
         Command::Scan { folder, out, ignore } => scan(folder.as_deref(), &out, &ignore),
         Command::Open { target, host, port } => open(&target, &host, port),
+        Command::Diff { old, new, host, port, summary } => diff(&old, &new, &host, port, summary),
         Command::Cli(change) => configure(change),
         Command::Mcp { target, proposals } => tools::serve(&target, proposals),
         Command::Facts { folder, ignore } => facts(&folder, &ignore),
@@ -167,7 +185,20 @@ fn configure(change: Change) -> Result<(), String> {
 }
 
 fn open(target: &Path, host: &str, port: Option<u16>) -> Result<(), String> {
-    let server = Arc::new(Server::new(target, host, port, PORT)?);
+    serve(Server::new(target, host, port, PORT)?, host)
+}
+
+fn diff(old: &Path, new: &Path, host: &str, port: Option<u16>, summary: bool) -> Result<(), String> {
+    let two = Comparison::open(old, new)?;
+    println!("{}", two.summary()?);
+    if summary {
+        return Ok(());
+    }
+    serve(Server::compare(two, host, port, PORT)?, host)
+}
+
+fn serve(server: Server, host: &str) -> Result<(), String> {
+    let server = Arc::new(server);
     if !is_local(host) {
         eprintln!("canopy has no sign-in. Anyone who can reach this address can read the scanned code.");
     }
@@ -178,6 +209,6 @@ fn open(target: &Path, host: &str, port: Option<u16>) -> Result<(), String> {
     std::thread::spawn(move || serving.run());
     signals.forever().next();
     println!();
-    server.chat.close();
+    server.close();
     Ok(())
 }

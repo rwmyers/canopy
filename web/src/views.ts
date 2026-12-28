@@ -164,6 +164,6 @@ export function toView(name: string, model: Model, doc: Doc): View {
 export function fromView(view: View): Doc {
   return {
     diagram: view.diagram, view, filters: view.filters, hidden: view.hidden, layout: view.layout, arranged: true,
-    known: view.known, members: view.members ?? {}, start: view.start, depth: view.depth ?? 3,
+    known: view.known, members: view.members ?? {}, start: view.start, depth: view.depth ?? 3, only: "all", skip: [],
   };
 }

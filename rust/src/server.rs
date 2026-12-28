@@ -1,6 +1,7 @@
 //! `canopy open`: serves the web UI and a target directory on this machine.
 
 use crate::chat::{reason, Chat};
+use crate::compare::Comparison;
 use crate::files::{Problem, Target, VERSION};
 use include_dir::{include_dir, Dir};
 use serde_json::{json, Value};
@@ -111,17 +112,32 @@ fn page(path: &str) -> Result<Answer, (u16, String)> {
     Ok((200, kind.to_string(), file.contents().to_vec()))
 }
 
+/// What the page is about.
+enum Shown {
+    One { target: Target, chat: Chat },
+    Two(Comparison),
+}
+
 pub struct Server {
     http: tiny_http::Server,
     host: String,
-    target: Target,
-    pub chat: Chat,
+    shown: Shown,
 }
 
 impl Server {
     /// Without a port, it's `usual` or else any free one.
     pub fn new(target: &Path, host: &str, port: Option<u16>, usual: u16) -> Result<Server, String> {
         let target = Target::open(target)?;
+        let chat = Chat::new(&target.folder)?;
+        Server::listen(Shown::One { target, chat }, host, port, usual)
+    }
+
+    /// The same for the differences between two scans.
+    pub fn compare(two: Comparison, host: &str, port: Option<u16>, usual: u16) -> Result<Server, String> {
+        Server::listen(Shown::Two(two), host, port, usual)
+    }
+
+    fn listen(shown: Shown, host: &str, port: Option<u16>, usual: u16) -> Result<Server, String> {
         let listener = match (TcpListener::bind((host, port.unwrap_or(usual))), port) {
             (Err(error), Some(port)) => return Err(format!("can't listen on {host}:{port}: {}", reason(&error))),
             (Err(_), None) => TcpListener::bind((host, 0)),
@@ -129,7 +145,14 @@ impl Server {
         };
         let listener = listener.map_err(|error| format!("can't listen on {host}: {}", reason(&error)))?;
         let http = tiny_http::Server::from_listener(listener, None).map_err(|error| error.to_string())?;
-        Ok(Server { http, host: host.to_lowercase(), chat: Chat::new(&target.folder)?, target })
+        Ok(Server { http, host: host.to_lowercase(), shown })
+    }
+
+    /// Stops what the chat started.
+    pub fn close(&self) {
+        if let Shown::One { chat, .. } = &self.shown {
+            chat.close();
+        }
     }
 
     pub fn address(&self) -> String {
@@ -192,12 +215,15 @@ impl Server {
         let url = request.url().split('#').next().unwrap_or_default().to_string();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let path = decode(path);
-        let target = &self.target;
+        let (target, chat) = match &self.shown {
+            Shown::One { target, chat } => (target, chat),
+            Shown::Two(two) => return compare(two, request, &path, query),
+        };
         let views = || give(json!({"views": target.views()}));
         match (request.method().clone(), path.as_str()) {
             (Method::Get, "/api/graph") => {
                 let graph = target.graph().map_err(Problem::Broken)?;
-                let folder = json!(target.project.folder);
+                let folder = json!(target.code);
                 give(format!(r#"{{"reads": {VERSION}, "folder": {folder}, "graph": {}}}"#, graph.text))
             }
             (Method::Get, "/api/source") => give(json!({"places": target.source(&asked(query, "id"))?})),
@@ -210,31 +236,62 @@ impl Server {
                 target.delete_view(&asked(query, "name"))?;
                 views()
             }
-            (Method::Get, "/api/chat") => give(self.chat_state()),
+            (Method::Get, "/api/chat") => give(self.chat_state(chat)),
             (Method::Post, "/api/chat") => {
                 let asked = body(request)?;
                 let Some(message) = asked["message"].as_str().filter(|message| !message.trim().is_empty()) else {
                     return refuse(400, "There's no message.");
                 };
-                let state = self.chat_state();
+                let state = self.chat_state(chat);
                 if state["on"] != true {
                     return refuse(409, state["problem"].as_str().unwrap_or("Chat is off. `canopy cli --on` turns it on."));
                 }
-                give(self.chat.ask(message, asked["talk"].as_str()).map_err(|why| (409, why))?)
+                give(chat.ask(message, asked["talk"].as_str()).map_err(|why| (409, why))?)
             }
             (Method::Delete, "/api/chat") => {
-                self.chat.stop();
+                chat.stop();
                 give("{}")
             }
-            (Method::Get | Method::Head, path) if !path.starts_with("/api/") => page(path),
-            _ => refuse(404, "There's nothing here."),
+            _ => rest(request, &path),
         }
     }
 
-    fn chat_state(&self) -> Value {
+    fn chat_state(&self, chat: &Chat) -> Value {
         if is_local(&self.host) {
-            return self.chat.state();
+            return chat.state();
         }
         json!({"on": false, "problem": "Chat only works while canopy listens on this machine alone."})
+    }
+}
+
+fn rest(request: &Request, path: &str) -> Result<Answer, (u16, String)> {
+    let reads = matches!(request.method(), Method::Get | Method::Head);
+    if reads && !path.starts_with("/api/") { page(path) } else { refuse(404, "There's nothing here.") }
+}
+
+/// Requests about two scans. They have no saved views and no chat.
+fn compare(two: &Comparison, request: &mut Request, path: &str, query: &str) -> Result<Answer, (u16, String)> {
+    match (request.method().clone(), path) {
+        (Method::Get, "/api/graph") => {
+            let graph = two.graph(&[]).map_err(Problem::Broken)?;
+            let sides = json!({"old": two.old.place(), "new": two.new.place()});
+            give(format!(r#"{{"reads": {VERSION}, "compare": {sides}, "graph": {graph}}}"#))
+        }
+        // It changes nothing. The renames are in the body because there can be many
+        (Method::Post, "/api/compare") => {
+            let Ok(renames) = serde_json::from_value::<Vec<(String, String)>>(body(request)?["renames"].take()) else {
+                return refuse(400, "Expected a list of renames, each with an old and a new id.");
+            };
+            give(format!(r#"{{"graph": {}}}"#, two.graph(&renames).map_err(Problem::Bad)?))
+        }
+        (Method::Get, "/api/source") => {
+            let side = match asked(query, "side").as_str() {
+                "old" => &two.old,
+                "new" => &two.new,
+                _ => return refuse(400, "The side is old or new."),
+            };
+            give(json!({"places": side.source_as_scanned(&asked(query, "id"))?}))
+        }
+        _ => rest(request, path),
     }
 }

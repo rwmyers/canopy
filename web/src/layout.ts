@@ -11,13 +11,13 @@ const ROW = 20, HEAD = 50, GAP = 40;
 export const SMALLEST: Size = { width: 140, height: 50 };
 
 /** The size a box starts with. Long ones get a scrollbar until they're made larger, and start shorter in a crowd. */
-export function startSize({ box, members }: Shown["boxes"][number], crowd: number): Size {
+export function startSize({ box, members, rest }: Shown["boxes"][number], crowd: number, change = false): Size {
   const tallest = crowd <= 12 ? 330 : crowd <= 40 ? 190 : 130;
-  const longest = Math.max(box.title.length * 8.4, ...members.map((m) => signature(m).length * 7 + 14));
-  const groups = new Set(members.map((m) => m.kind === "field")).size;
+  const longest = Math.max(box.title.length * 8.4 + (change ? 70 : 0), ...members.map((m) => signature(m).length * 7 + (m.change ? 30 : 14)));
+  const groups = new Set(members.map((m) => m.kind === "field")).size + (rest ? 1 : 0), rows = members.length + (rest ? 1 : 0);
   return {
     width: Math.round(Math.min(340, Math.max(170, longest + 28))),
-    height: Math.min(tallest, HEAD + members.length * ROW + groups * 9),
+    height: Math.min(tallest, HEAD + rows * ROW + groups * 9),
   };
 }
 

@@ -204,6 +204,7 @@ struct Head {
 #[derive(Deserialize)]
 struct Content {
     project: String,
+    commit: Option<String>,
     files: Vec<File>,
     items: Vec<Box<RawValue>>,
     links: Vec<Value>,
@@ -216,6 +217,7 @@ pub struct Graph {
     /// The file's text.
     pub text: String,
     pub project: String,
+    pub commit: Option<String>,
     pub files: Vec<File>,
     pub items: Vec<Item>,
     /// Each item as the file has it, in the same order.
@@ -242,8 +244,8 @@ impl Graph {
         let items = found.items.iter().map(|item| serde_json::from_str(item.get())).collect::<Result<Vec<Item>, _>>();
         let items = items.map_err(|error| error.to_string())?;
         let by_id = items.iter().enumerate().map(|(at, item)| (item.id.clone(), at)).collect();
-        let Content { project, files, items: all, links, bodies } = found;
-        Ok(Graph { text, project, files, items, all, links, bodies, by_id })
+        let Content { project, commit, files, items: all, links, bodies } = found;
+        Ok(Graph { text, project, commit, files, items, all, links, bodies, by_id })
     }
 
     pub fn position(&self, id: &str) -> Option<usize> {
@@ -290,7 +292,9 @@ impl Problem {
 /// A target directory with a scan in it.
 pub struct Target {
     pub folder: PathBuf,
-    pub project: Project,
+    graph_file: PathBuf,
+    /// The folder that was scanned. None for a graph file that stands alone
+    pub code: Option<PathBuf>,
     /// The graph, and when its file was written.
     read: Mutex<(Option<SystemTime>, Arc<Graph>)>,
 }
@@ -303,18 +307,33 @@ impl Target {
             let folder = folder.display();
             return Err(format!("{folder} holds no scan yet. Run: canopy scan <folder> --out {folder}"));
         };
-        let target = Target { folder: real, project, read: Mutex::default() };
+        let target = Target { graph_file: real.join("graph.json"), folder: real, code: Some(project.folder), read: Mutex::default() };
+        target.graph()?;
+        Ok(target)
+    }
+
+    /// A target directory, or the path of a graph file. One that isn't in a target directory has no source.
+    pub fn open_either(path: &Path) -> Result<Target, String> {
+        if path.is_dir() || !path.exists() {
+            return Target::open(path);
+        }
+        let file = resolve(path);
+        let folder = file.parent().unwrap_or(Path::new("/")).to_path_buf();
+        if file.file_name().is_some_and(|name| name == "graph.json") && folder.join("project.json").exists() {
+            return Target::open(&folder);
+        }
+        let target = Target { graph_file: file, folder, code: None, read: Mutex::default() };
         target.graph()?;
         Ok(target)
     }
 
     fn now(&self) -> Result<(SystemTime, Arc<Graph>), String> {
-        let path = self.folder.join("graph.json");
+        let path = &self.graph_file;
         let fail = |why: String| format!("{} can't be read: {why}", path.display());
-        let written = std::fs::metadata(&path).and_then(|about| about.modified()).map_err(|error| fail(error.to_string()))?;
+        let written = std::fs::metadata(path).and_then(|about| about.modified()).map_err(|error| fail(error.to_string()))?;
         let mut read = self.read.lock().unwrap_or_else(|broken| broken.into_inner());
         if read.0 != Some(written) {
-            let text = std::fs::read_to_string(&path).map_err(|error| fail(error.to_string()))?;
+            let text = std::fs::read_to_string(path).map_err(|error| fail(error.to_string()))?;
             *read = (Some(written), Arc::new(Graph::read(text).map_err(fail)?));
         }
         Ok((written, read.1.clone()))
@@ -327,22 +346,43 @@ impl Target {
 
     /// The lines of one item, from the scanned folder only.
     pub fn source(&self, id: &str) -> Result<Vec<Source>, Problem> {
+        self.read_source(id, |_| None)
+    }
+
+    /// The same, but if a file isn't as it was scanned, it's read from the commit that was.
+    pub fn source_as_scanned(&self, id: &str) -> Result<Vec<Source>, Problem> {
+        let commit = self.graph().map_err(Problem::Broken)?.commit.clone();
+        // One that ends in -dirty isn't what was scanned
+        let commit = commit.filter(|commit| !commit.is_empty() && commit.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        self.read_source(id, |file| scan::git(self.code.as_ref()?, &["show", &format!("{}:./{file}", commit.as_ref()?)]))
+    }
+
+    fn read_source(&self, id: &str, committed: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<Source>, Problem> {
         let (scanned, graph) = self.now().map_err(Problem::Broken)?;
         let at = graph.position(id).ok_or_else(|| Problem::NotFound(format!("There's no item {id} in the graph.")))?;
-        let root = resolve(&self.project.folder);
+        let Some(code) = &self.code else {
+            return Err(Problem::NotFound("This graph stands alone, so canopy doesn't know where its code is.".to_string()));
+        };
+        let root = resolve(code);
         let read = |place: &Place| {
-            let missing = Source { place: place.clone(), missing: true, lines: vec![], cut: 0, changed: false };
             let path = root.join(&place.file).canonicalize().ok().filter(|path| path.starts_with(&root) && path.is_file());
-            let Some((path, content)) = path.and_then(|path| Some((path.clone(), std::fs::read(path).ok()?))) else {
-                return missing;
+            let there = path.and_then(|path| {
+                let changed = path.metadata().and_then(|about| about.modified()).is_ok_and(|written| written > scanned);
+                Some((std::fs::read(path).ok()?, changed))
+            });
+            let there = match there {
+                Some((content, false)) => Some((content, false)),
+                other => committed(&place.file).map(|content| (content, false)).or(other),
+            };
+            let Some((content, changed)) = there else {
+                return Source { place: place.clone(), missing: true, lines: vec![], cut: 0, changed: false };
             };
             let end = place.end.unwrap_or(place.line);
             let last = end.min(place.line + MOST_LINES - 1);
             let text = String::from_utf8_lossy(&content);
             let count = (last + 1).saturating_sub(place.line) as usize;
             let lines = lines(&text).skip(place.line as usize - 1).take(count).map(String::from).collect();
-            let changed = path.metadata().and_then(|about| about.modified()).is_ok_and(|written| written > scanned);
-            Source { missing: false, lines, cut: end - last, changed, ..missing }
+            Source { place: place.clone(), missing: false, lines, cut: end - last, changed }
         };
         Ok(graph.items[at].at.iter().map(read).collect())
     }

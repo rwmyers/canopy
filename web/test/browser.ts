@@ -2,6 +2,18 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { inject } from "vitest";
 
+/** Starts canopy on a free port. */
+export async function start(args: string[], env: Record<string, string> = {}) {
+  const server = spawn(inject("canopy"), [...args, "--port", "0"], { env: { ...process.env, ...env } });
+  const errors: string[] = [];
+  server.stderr!.on("data", (d) => errors.push(`server: ${d}`));
+  const url = await new Promise<string>((done, fail) => {
+    server.stdout!.on("data", (d) => { const m = /http\S+/.exec(String(d)); if (m) done(m[0]); });
+    server.on("exit", () => fail(new Error(`canopy ${args[0]} stopped: ${errors.join("")}`)));
+  });
+  return { server, url, errors };
+}
+
 /** Opens a target in Chrome. Keeps every request and every error, so tests can check them. */
 export class Session {
   private constructor(
@@ -10,13 +22,15 @@ export class Session {
   ) {}
 
   static async open(target: string, args: string[] = [], env: Record<string, string> = {}): Promise<Session> {
-    const server = spawn(inject("canopy"), ["open", target, "--port", "0", ...args], { env: { ...process.env, ...env } });
-    const errors: string[] = [], requests: string[] = [];
-    server.stderr!.on("data", (d) => errors.push(`server: ${d}`));
-    const url = await new Promise<string>((done, fail) => {
-      server.stdout!.on("data", (d) => { const m = /http\S+/.exec(String(d)); if (m) done(m[0]); });
-      server.on("exit", () => fail(new Error(`canopy open stopped: ${errors.join("")}`)));
-    });
+    return Session.serve(["open", target, ...args], env);
+  }
+
+  /** Two scans compared. */
+  static diff(old: string, now: string): Promise<Session> { return Session.serve(["diff", old, now]); }
+
+  private static async serve(args: string[], env: Record<string, string> = {}): Promise<Session> {
+    const { server, url, errors } = await start(args, env);
+    const requests: string[] = [];
     const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome" });
     const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(4000);

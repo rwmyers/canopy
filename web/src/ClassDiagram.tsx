@@ -3,13 +3,15 @@ import {
   Position, ReactFlow, useInternalNode, useReactFlow, type Edge as FlowEdge, type EdgeProps, type InternalNode, type Node, type NodeProps,
 } from "@xyflow/react";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Side } from "./api";
+import { Mark as ChangeMark } from "./Changed";
 import type { Shown } from "./filters";
 import { arrange, fit, SMALLEST, startSize, type Size } from "./layout";
 import { signature, type Edge } from "./model";
 import type { Doc } from "./history";
-import type { CallStep, Item, Layout } from "./types";
+import type { CallStep, Change, Item, Layout } from "./types";
 
-export type Selection = { item: string } | { edge: string } | { call: CallStep; caller: string } | null;
+export type Selection = { item: string } | { edge: string } | { call: CallStep; caller: string; side?: Side } | null;
 export interface Gone { id: string; title: string }
 type Mark = "new" | "gone" | undefined;
 
@@ -18,6 +20,7 @@ interface BoxData extends Record<string, unknown> {
   lost: string[];
   title: string;
   mark: Mark;
+  change?: Change;
   fresh: Set<string>;
 }
 type BoxNode = Node<BoxData, "box">;
@@ -38,24 +41,26 @@ function Member({ item, fresh }: { item: Item; fresh: boolean }) {
   const on = !!selected && "item" in selected && selected.item === item.id;
   return (
     <button className={`member${on ? " on" : ""}${item.virtual ? " virtual" : ""}${item.static ? " static" : ""}`}
-      title={signature(item)} data-item={item.id} onClick={(e) => { e.stopPropagation(); select({ item: item.id }); }}>
+      title={signature(item)} data-item={item.id} data-change={item.change} onClick={(e) => { e.stopPropagation(); select({ item: item.id }); }}>
       <i title={item.visibility}>{item.visibility ? SIGN[item.visibility] : " "}</i>
       <span>{signature(item)}</span>
       {fresh && <em className="mark new">new</em>}
+      <ChangeMark change={item.change} />
     </button>
   );
 }
 
 const BoxView = memo(function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
   const { select, resized, dismiss } = useContext(Acts);
-  const { shown, title, mark, fresh, lost } = data;
+  const { shown, title, mark, change, fresh, lost } = data;
+  const rest = shown?.rest ?? 0;
   const fields = shown?.members.filter((m) => m.kind === "field") ?? [];
   const others = shown?.members.filter((m) => m.kind !== "field") ?? [];
   const list = (items: Item[]) => items.length > 0 && (
     <div className="members">{items.map((m) => <Member key={m.id} item={m} fresh={fresh.has(m.id)} />)}</div>
   );
   return (
-    <div className={`box ${shown?.box.kind ?? "gone"}${selected ? " on" : ""}`} data-box={id} data-mark={mark}>
+    <div className={`box ${shown?.box.kind ?? "gone"}${selected ? " on" : ""}`} data-box={id} data-mark={mark} data-change={change}>
       <NodeResizer isVisible={selected} minWidth={SMALLEST.width} minHeight={SMALLEST.height}
         onResizeEnd={(_, r) => resized(id, { x: r.x, y: r.y, width: r.width, height: r.height })} />
       <Handle type="target" position={Position.Left} isConnectable={false} />
@@ -64,14 +69,16 @@ const BoxView = memo(function BoxView({ id, data, selected }: NodeProps<BoxNode>
         <small>{shown?.box.form ?? "no longer in the code"}</small>
         <strong title={id}>{title}</strong>
         {mark && <em className={`mark ${mark}`}>{mark}</em>}
+        <ChangeMark change={change} word />
         {mark === "gone" && <button className="dismiss nodrag" onClick={() => dismiss(id)}>Dismiss</button>}
       </header>
-      {(fields.length > 0 || others.length > 0 || lost.length > 0) && (
+      {(fields.length > 0 || others.length > 0 || lost.length > 0 || rest > 0) && (
         <div className="scroll nowheel">
           {list(fields)}{list(others)}
           {lost.length > 0 && <div className="members">{lost.map((m) => (
             <div className="member lost" key={m} title={m} data-gone={m}><i> </i><span>{m.slice(id.length + 2)}</span><em className="mark gone">gone</em>
               <button className="dismiss nodrag" aria-label={`Dismiss ${m.slice(id.length + 2)}`} onClick={() => dismiss(m)}>×</button></div>))}</div>}
+          {rest > 0 && <div className="members rest">{rest} unchanged</div>}
         </div>)}
     </div>
   );
@@ -113,16 +120,16 @@ function LinkView({ id, source, target, data }: EdgeProps<LinkEdge>) {
     path = `M ${p.x} ${p.y} L ${q.x} ${q.y}`;
     at = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
   }
-  const color = edge.certainty === "unknown" ? "unknown" : on ? "on" : "plain";
+  const color = edge.change && !on ? edge.change : edge.certainty === "unknown" ? "unknown" : on ? "on" : "plain";
   const tip = edge.kind === "inherits" || edge.kind === "implements" ? "triangle" : edge.kind === "calls" ? "solid" : "open";
   const words = edge.kind === "uses" || edge.kind === "calls" ? edge.through.slice(0, 3).join(", ") + (edge.through.length > 3 ? ` +${edge.through.length - 3}` : "") : edge.kind;
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={`url(#${tip}-${color})`} interactionWidth={14}
-        className={`link ${edge.kind} ${edge.certainty}${on ? " on" : ""}`} />
+        className={`link ${edge.kind} ${edge.certainty}${on ? " on" : ""}${edge.change ? ` ${edge.change}` : ""}`} />
       {on && words && (
         <EdgeLabelRenderer>
-          <div className="link-label" style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}>{words}</div>
+          <div className="link-label" style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}>{edge.change && <><ChangeMark change={edge.change} /> </>}{words}</div>
         </EdgeLabelRenderer>
       )}
     </>
@@ -140,7 +147,7 @@ function Markers() {
   };
   return (
     <svg className="markers" aria-hidden="true"><defs>
-      {(["plain", "on", "unknown"] as const).flatMap((color) => Object.entries(shapes).map(([name, shape]) => (
+      {(["plain", "on", "unknown", "added", "removed", "changed"] as const).flatMap((color) => Object.entries(shapes).map(([name, shape]) => (
         <marker key={name + color} id={`${name}-${color}`} className={color} viewBox="0 0 14 14" refX="13" refY="7"
           markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse">{shape}</marker>
       )))}
@@ -163,12 +170,16 @@ interface Props {
   dismiss: (id: string) => void;
   /** Changes when the whole diagram should be brought into view */
   focus: number;
+  /** What changed in a box, if two scans are compared */
+  changeOf?: (id: string) => Change | undefined;
+  /** A box to bring into view */
+  look?: { box: string };
 }
 
-export function ClassDiagram({ shown, doc, gone, lost, isNew, selected, select, commit, amend, dismiss, focus }: Props) {
+export function ClassDiagram({ shown, doc, gone, lost, isNew, selected, select, commit, amend, dismiss, focus, changeOf, look }: Props) {
   const flow = useReactFlow();
   const [nodes, setNodes] = useState<BoxNode[]>([]);
-  const sizes = useMemo(() => new Map<string, Size>(shown.boxes.map((b) => [b.box.id, startSize(b, shown.boxes.length)])), [shown]);
+  const sizes = useMemo(() => new Map<string, Size>(shown.boxes.map((b) => [b.box.id, startSize(b, shown.boxes.length, !!changeOf?.(b.box.id))])), [shown, changeOf]);
   const key = useMemo(() => JSON.stringify([...sizes]), [sizes]);
   const now = useRef(doc);
   now.current = doc;
@@ -200,6 +211,10 @@ export function ClassDiagram({ shown, doc, gone, lost, isNew, selected, select, 
     if (focus) requestAnimationFrame(() => requestAnimationFrame(() => void flow.fitView({ padding: 0.08, maxZoom: 1, duration: 200 })));
   }, [focus]);
 
+  useEffect(() => {
+    if (look) requestAnimationFrame(() => requestAnimationFrame(() => void flow.fitView({ nodes: [{ id: look.box }], padding: 0.6, maxZoom: 1, duration: 200 })));
+  }, [look]);
+
   const chosenBox = selected && "item" in selected ? shown.boxes.find((b) =>
     b.box.id === selected.item || b.members.some((m) => m.id === selected.item))?.box.id : undefined;
 
@@ -214,7 +229,7 @@ export function ClassDiagram({ shown, doc, gone, lost, isNew, selected, select, 
       made.push({
         id: b.box.id, type: "box", position: { x: rect.x, y: rect.y }, width: rect.width ?? size.width, height: rect.height ?? size.height,
         selected: b.box.id === chosenBox, dragHandle: "header",
-        data: { shown: b, lost: lost.get(b.box.id) ?? [], title: b.box.title, mark: b.box.item && isNew(b.box.id) ? "new" : undefined, fresh },
+        data: { shown: b, lost: lost.get(b.box.id) ?? [], title: b.box.title, mark: b.box.item && isNew(b.box.id) ? "new" : undefined, change: changeOf?.(b.box.id), fresh },
       });
     }
     for (const g of gone) {
@@ -228,7 +243,7 @@ export function ClassDiagram({ shown, doc, gone, lost, isNew, selected, select, 
       const selectedNow = new Set(old.filter((n) => n.selected).map((n) => n.id));
       return made.map((n) => ({ ...n, selected: n.selected || (!chosenBox && selectedNow.has(n.id)) }));
     });
-  }, [shown, doc.layout, gone, lost, isNew, chosenBox, sizes]);
+  }, [shown, doc.layout, gone, lost, isNew, chosenBox, sizes, changeOf]);
 
   const edges = useMemo<LinkEdge[]>(() => {
     const pairs = new Map<string, Edge[]>();

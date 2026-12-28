@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { KINDS as CHANGES, ONLY, type Only } from "./compare";
 import { tidy } from "./filters";
 import type { Model } from "./model";
 import { itemOptions, pathOptions, Picker, startOptions } from "./Picker";
 import { methodTitle } from "./sequence";
-import type { Certainty, Filters, ItemKind, LinkKind, Visibility } from "./types";
+import type { Certainty, Change, Filters, ItemKind, LinkKind, Visibility } from "./types";
 
 const KINDS: [ItemKind, string][] = [["class", "Classes"], ["function", "Functions"], ["field", "Fields"], ["method", "Methods"]];
 const VISIBILITY: [Visibility, string][] = [["public", "Public"], ["protected", "Protected"], ["private", "Private"]];
@@ -33,10 +34,12 @@ interface Props {
   filters: Filters;
   onChange: (f: Filters) => void;
   /** Set for a sequence diagram, which has a starting method and no arrows between classes */
+  /** Set if two scans are compared */
+  compare?: { only: Only; skip: Change[]; set: (change: { only?: Only; skip?: Change[] }) => void };
   sequence?: { start?: string; depth: number; setStart: (id: string | undefined) => void; setDepth: (n: number) => void };
 }
 
-export function FilterPanel({ model, filters, onChange, sequence }: Props) {
+export function FilterPanel({ model, filters, onChange, sequence, compare }: Props) {
   const set = (change: Partial<Filters>) => onChange(tidy({ ...filters, ...change }));
   const classes = useMemo(() => itemOptions(model, ["class", "function"]), [model]);
   const folders = useMemo(() => pathOptions(model.folders, "folder"), [model]);
@@ -50,6 +53,16 @@ export function FilterPanel({ model, filters, onChange, sequence }: Props) {
   const kinds = sequence ? KINDS.filter(([k]) => k === "function" || k === "method") : KINDS;
   return (
     <div className="filters">
+      {compare && <Group title="Show">
+        <div className="choices">{ONLY.filter(([key]) => !sequence || key !== "near").map(([key, text]) => (
+          <label key={key}><input type="radio" name="only" checked={compare.only === key || (!!sequence && key === "changes" && compare.only === "near")} onChange={() => compare.set({ only: key })} />{text}</label>))}</div>
+      </Group>}
+      {compare && !sequence && compare.only !== "all" && <Group title="Kinds of change">
+        <div className="choices">{(Object.keys(CHANGES) as Change[]).map((key) => (
+          <label key={key} title={CHANGES[key][2]}><input type="checkbox" checked={!compare.skip.includes(key)}
+            onChange={(e) => compare.set({ skip: e.target.checked ? compare.skip.filter((k) => k !== key) : [...compare.skip, key] })} />
+            <span className={`mark sign ${key}`} aria-hidden="true">{CHANGES[key][0]}</span>{CHANGES[key][1][0]!.toUpperCase() + CHANGES[key][1].slice(1)}</label>))}</div>
+      </Group>}
       {sequence ? (
         <Group title="Starting method">
           {sequence.start ? (

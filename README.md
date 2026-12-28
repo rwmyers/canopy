@@ -35,6 +35,30 @@ That prints an address for your browser. It only answers on this machine. From a
 
 A scan from before the format was called `venation` has to be made again, with `canopy scan --out` and its folder. Saved views stay as they are.
 
+### What changed
+
+`canopy diff` shows what changed between two scans, in the same diagrams. Only the Rust version has it. Keep the older scan by giving the newer one another target:
+
+```bash
+canopy=rust/target/release/canopy
+$canopy scan ~/some/code --out ~/graphs/before
+# ... the code changes ...
+$canopy scan ~/some/code --out ~/graphs/after
+$canopy diff ~/graphs/before ~/graphs/after            # prints an address, like open
+$canopy diff ~/graphs/before ~/graphs/after --summary  # only prints how much changed
+```
+
+A `graph.json` works in place of a target, but without source code.
+
+- Both diagrams have everything from both scans, with a sign, a word and a color for what was added, removed or changed. They start with the changes and what's directly linked to them. “Everything” shows the rest.
+- A sequence diagram has the old and the new flow of one method in one drawing. A call that goes to another method now is drawn to both. Purple is a step that moved.
+- “Calls elsewhere” means that the code reads the same, but a call in it can reach something else, such as a new subclass.
+- Lines that only shift aren't a change. A change to a documentation comment alone has its own mark, and can be left out.
+- A renamed class or method counts as removed and added, until you say it's the same one. Likely ones are listed. Nothing remembers that after you close it.
+- The details show both sources as one. If the code has changed since the older scan, canopy reads it from Git. If it wasn't committed, the page says that the lines may be off.
+
+There are no saved views and no chat here. Venation finds the differences, and its `DIFF.md` says exactly what counts.
+
 ### Chat
 
 The chat box runs a CLI on this machine, once per message. By default that's Claude Code, and it has to be installed and signed in. It runs in an empty folder and gets only canopy's five tools: `find_items`, `get_item`, `get_calls`, `read_source` and `propose_filter`. Your messages, and the items and source lines the CLI asks for, may go to a hosted model. Everything else stays here.
@@ -89,7 +113,7 @@ cd rust
 cargo test --release
 cargo build --release
 (cd .. && CANOPY_RUST=rust/target/release/canopy .venv/bin/pytest)        # canopy's own tests, on the Rust program
-(cd ../web && CANOPY_RUST=../rust/target/release/canopy npm test)
+(cd ../web && CANOPY_RUST=../rust/target/release/canopy npm test)   # `canopy diff` is only tested here
 ../../venation/tools/check-projects.sh   # fetches the pinned projects and scans them with Python
 tools/compare-projects.sh                # their graphs have to be the same from Rust, byte for byte
 code=../../venation/.tools/projects/code
@@ -102,4 +126,4 @@ tools/test-compare.sh                    # plants mistakes in Rust, which the co
 
 The Rust version also reads documentation comments, such as `///`, `/** */` and Python docstrings, and the details panel shows them. The Python version doesn't, so the comparisons leave them out. `rust/tests/docs.rs` has examples of what counts.
 
-The two differ in a few more places, on purpose. Rust words a wrong pattern's error in its own way, refuses `a@localhost` as an address, answers unknown HTTP methods with 404 instead of 501, and stops with a message at a source file whose name isn't UTF-8.
+The two differ in a few more places, on purpose. Python has no `canopy diff`. Rust words a wrong pattern's error in its own way, refuses `a@localhost` as an address, answers unknown HTTP methods with 404 instead of 501, and stops with a message at a source file whose name isn't UTF-8.

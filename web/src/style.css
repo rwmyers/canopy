@@ -226,3 +226,61 @@ marker {
 .entry { white-space: pre-wrap; overflow-wrap: anywhere; &.you { align-self: end; max-width: 88%; background: var(--tint); border-radius: 6px; padding: 5px 9px; } &.problem { color: var(--bad); } }
 .applied { border-left: 3px solid var(--accent); padding-left: 8px; overflow-wrap: anywhere; }
 .waiting button { padding: 0 8px; margin-left: 6px; }
+
+/* Two scans compared. Each change has a sign and a word as well as its color */
+:root {
+  --added: light-dark(#1a7237, #7ddb95); --added-ground: light-dark(#dcf3e2, #173a22);
+  --removed: light-dark(#a8201a, #ff948c); --removed-ground: light-dark(#fbe3e1, #4a1c1a);
+  --changed: var(--new); --changed-ground: var(--new-ground);
+  --moved: light-dark(#6b3fb5, #c3a5ff); --moved-ground: light-dark(#ece4fb, #33264f);
+  --comment: light-dark(#0f6674, #7cd0df); --comment-ground: light-dark(#d9f0f4, #14373e);
+}
+.mark.added, pre .added { background: var(--added-ground); color: var(--added); }
+.mark.removed, pre .removed { background: var(--removed-ground); color: var(--removed); }
+.mark.changed { background: var(--changed-ground); color: var(--changed); }
+.mark.moved_in, .mark.moved_out, .mark.targets { background: var(--moved-ground); color: var(--moved); }
+.mark.doc { background: var(--comment-ground); color: var(--comment); white-space: normal; max-height: none; overflow: visible; }
+.mark { font-style: normal; }
+.mark.sign { display: inline-block; width: 16px; padding: 0; text-align: center; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.box[data-change=added] { border-color: var(--added); }
+.box[data-change=removed] { border-color: var(--removed); border-style: dashed; & strong { text-decoration: line-through; } }
+.box[data-change=changed] { border-color: var(--changed); }
+.member .mark { align-self: center; }
+.member[data-change=removed] span:not(.unseen, .mark *) { text-decoration: line-through; }
+.members.rest { padding: 4px 12px; height: 29px; color: var(--soft); font-family: system-ui, sans-serif; }
+marker { &.added { color: var(--added); } &.removed { color: var(--removed); } &.changed { color: var(--changed); } &.moved_in, &.moved_out { color: var(--moved); } }
+.react-flow .react-flow__edge path.link, .sequence path.link {
+  &.added:not(.on) { stroke: var(--added); stroke-width: 1.8; }
+  &.removed:not(.on) { stroke: var(--removed); stroke-width: 1.8; }
+  &.changed:not(.on) { stroke: var(--changed); stroke-width: 1.8; }
+  &.moved_in:not(.on), &.moved_out:not(.on) { stroke: var(--moved); stroke-width: 1.8; }
+}
+.call, .return, .frame-name, .frame-part {
+  & .mark { margin-right: 3px; }
+  &[data-change=added] > span { color: var(--added); }
+  &[data-change=removed] > span { color: var(--removed); text-decoration: line-through; }
+  &[data-change=moved_out] > span { color: var(--moved); text-decoration: line-through; }
+  &[data-change=moved_in] > span { color: var(--moved); }
+  &[data-change=changed] > span { color: var(--changed); }
+}
+.call .mark span, .frame-part .mark span { background: none; }
+.links .mark { margin-right: 5px; }
+.frame[data-change=added] { border-color: var(--added); }
+.frame[data-change=removed] { border-color: var(--removed); border-style: dashed; }
+.call i.below { color: var(--changed); font-weight: 700; }
+.choices { display: grid; gap: 4px; & label { display: flex; align-items: center; gap: 7px; cursor: pointer; } & input { width: auto; margin: 0; accent-color: var(--accent); } }
+.change-list {
+  flex: 1 1 45%; min-height: 200px; overflow-y: auto; border-top: 1px solid var(--rule); padding: 12px 14px; display: grid; gap: 10px; align-content: start;
+  & ul ul { padding-left: 22px; }
+  & .changed li > .go { padding: 2px 4px 2px 0; border-radius: 3px; color: var(--ink); & .mark { margin-right: 7px; } &.on { background: var(--tint); } }
+  & .flow { padding: 0 7px; margin-left: 6px; font-size: 12px; }
+}
+.renames { display: grid; gap: 6px; justify-items: start; & li { padding: 3px 0 7px; } & li > span { display: block; overflow-wrap: anywhere; } & small { display: block; color: var(--soft); margin-bottom: 4px; } & li button { padding: 1px 9px; margin-right: 6px; } }
+.differences {
+  display: grid; gap: 8px;
+  & dl { margin: 0; display: grid; gap: 4px; } & dl > div { display: grid; grid-template-columns: 84px 1fr; gap: 8px; } & dt { color: var(--soft); } & dd { margin: 0; overflow-wrap: anywhere; }
+  & del { color: var(--removed); } & ins { color: var(--added); text-decoration: none; }
+}
+.excerpt pre span[data-sign]::after { content: none; }
+.excerpt pre span[data-sign]::before { content: attr(data-line) " " attr(data-sign); width: 7ch; }

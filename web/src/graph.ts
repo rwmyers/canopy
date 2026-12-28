@@ -1,4 +1,4 @@
-// Made by tools/types.mjs from venation v0.2.0. Don't change it by hand.
+// Made by tools/types.mjs from venation v0.3.0. Don't change it by hand.
 
 export type Visibility = "public" | "protected" | "private";
 
