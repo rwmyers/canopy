@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
-import { mergeLines } from "../src/compare";
+import { mergeLines, narrow } from "../src/compare";
+import { apply } from "../src/filters";
 import { Model } from "../src/model";
 import { sequence, type Node } from "../src/sequence";
 import type { Graph } from "../src/types";
@@ -36,6 +37,61 @@ test("a call that moved into a new branch says so, but not under a call that's n
   const model = new Model(graph), ask = (start: string) => say(sequence(model, { start, depth: 3, filters: {} }).nodes);
   expect(ask("cpp:f()")).toEqual(["moved_out b()", "added frame", "moved_in b()", "added c()"]);
   expect(ask("cpp:g()")).toEqual(["added f()", "added frame", "added b()", "added c()"]);
+});
+
+// Small merged graphs, for what the samples don't have
+const place = [{ file: "a.cpp", line: 1, end: 1, role: "definition" }];
+const klass = (name: string, change?: string) => ({ id: `cpp:${name}`, kind: "class", name, form: "class", at: place, ...(change && { change }) });
+const func = (name: string) => ({ id: `cpp:${name}()`, kind: "function", name, params: [], at: place });
+const link = (kind: string, from: string, to: string, certainty = "certain", more = {}) => ({ kind, from: `cpp:${from}`, to: `cpp:${to}`, certainty, ...more });
+const small = (items: object[], links: object[], bodies: object = {}) => new Model({
+  format: "venation", version: 1, project: "p", files: [{ path: "a.cpp", language: "cpp", parse_errors: 0 }], items, links, bodies,
+  old: { project: "p" }, renames: [], suggestions: [],
+} as unknown as Graph);
+
+test("another base class is a change of the class, but a field's own link isn't", () => {
+  const field = { id: "cpp:B::x", kind: "field", name: "x", declared_in: "cpp:B", at: place };
+  const model = small([klass("A"), klass("B"), field, klass("Base")],
+    [link("inherits", "A", "Base", "certain", { change: "added" }), link("uses", "B", "Base", "certain", { via: field.id, change: "added" })]);
+  expect(["A", "B", "Base"].map((n) => model.boxChange(`cpp:${n}`))).toEqual(["changed", undefined, undefined]);
+});
+
+test("an arrow that got more certain is one arrow", () => {
+  const say = (links: object[]) => small([klass("A"), klass("B")], links).edges.map((e) => [e.certainty, e.change, e.was]);
+  expect(say([link("uses", "A", "B", "certain", { change: "changed", was: { certainty: "guessed" } })])).toEqual([["certain", "changed", "guessed"]]);
+  // The guessed one is in both, but only the old scan has nothing better
+  const guess = link("uses", "A", "B", "guessed");
+  expect(say([guess, link("uses", "A", "B", "certain", { change: "added" })])).toEqual([["certain", "changed", "guessed"]]);
+  expect(say([guess, link("uses", "A", "B", "certain", { change: "removed" })])).toEqual([["guessed", "changed", "certain"]]);
+  expect(say([guess, link("uses", "A", "B")])).toEqual([["certain", undefined, undefined]]);
+});
+
+test("neighbors are on either side of a change, without the arrows between them", () => {
+  const model = small(["From", "Changed", "To", "Far"].map((n) => klass(n, n === "Changed" ? "changed" : undefined)),
+    [link("uses", "From", "Changed"), link("uses", "Changed", "To"), link("uses", "From", "To"), link("uses", "To", "Far")]);
+  const say = (only: "near" | "changes" | "all") => {
+    const some = narrow(model, apply(model, {}), only, []);
+    return [some.boxes.map((b) => b.box.title).sort().join(" "), some.edges.map((e) => `${e.from}>${e.to}`.replaceAll("cpp:", "")).sort().join(" ")];
+  };
+  expect(say("near")).toEqual(["Changed From To", "Changed>To From>Changed"]);
+  expect(say("changes")).toEqual(["Changed", ""]);
+  expect(say("all")).toEqual(["Changed Far From To", "Changed>To From>Changed From>To To>Far"]);
+});
+
+test("under a call that came or went, a method reads as it did in that scan", () => {
+  const call = (text: string, to: string[] = [], more = {}) => ({ step: "call", line: 1, text, to, certainty: to.length ? "certain" : "unknown", ...more });
+  const model = small([func("old"), func("now"), func("f")], [], {
+    "cpp:old()": [call("f()", ["cpp:f()"], { change: "removed" })],
+    "cpp:now()": [call("f()", ["cpp:f()"], { change: "added" })],
+    "cpp:f()": [{ step: "if", line: 1, condition: "b", change: "changed", was: { condition: "a" }, then: [call("x()")], else: [call("y()", [], { change: "added" })] }],
+  });
+  const frame = (start: string) => {
+    const [first] = sequence(model, { start, depth: 3, filters: {} }).nodes;
+    const [inside] = first!.type === "call" ? first!.inner : [];
+    return inside?.type === "frame" ? [inside.label, inside.parts.map((p) => `${p.label}: ${p.nodes.length}`)] : [];
+  };
+  expect(frame("cpp:old()")).toEqual(["a", [": 1"]]);
+  expect(frame("cpp:now()")).toEqual(["b", [": 1", "else: 1"]]);
 });
 
 describe.skipIf(!process.env.CANOPY_RUST).each([["firmware", "v1", "v2"], ["firmware", "v2", "v1"], ["firmware", "v2", "v3"], ["sensor", "v1", "v2"], ["notes", "v1", "v2"]])("%s %s to %s", (name, old, now) => {
