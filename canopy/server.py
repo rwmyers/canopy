@@ -69,8 +69,9 @@ class Target:
                 continue
             end = place.get("end", place["line"])
             last = min(end, place["line"] + MOST_LINES - 1)
-            rows = path.read_text(encoding="utf-8", errors="replace").splitlines()[place["line"] - 1:last]
-            out.append({**place, "lines": rows, "cut": end - last,
+            # Split only where tree-sitter counts a new line. splitlines() also does at a form feed, for one
+            rows = path.read_bytes().decode("utf-8", "replace").removesuffix("\n").split("\n")[place["line"] - 1:last]
+            out.append({**place, "lines": [row.removesuffix("\r") for row in rows], "cut": end - last,
                         "changed": path.stat().st_mtime_ns > self.stamp})
         return out
 

@@ -72,6 +72,19 @@ def test_source_comes_from_the_scanned_folder_only(server, tmp_path):
     assert ask(server, "GET", "/api/source?id=cpp%3Atrap")[1]["places"][0]["missing"] is True
 
 
+def test_source_lines_are_the_ones_the_scan_counted(tmp_path):
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code/a.cpp").write_bytes("// \f \x85 \u2028 \r x\r\nstruct A {\r\n  int b;\r\n};".encode())
+    scan(tmp_path / "code", tmp_path / "out")
+    made = Server(Target(tmp_path / "out"))
+    threading.Thread(target=made.serve_forever, args=(0.02,), daemon=True).start()
+    try:
+        assert ask(made, "GET", "/api/source?id=cpp:A")[1]["places"][0]["lines"] == ["struct A {", "  int b;", "};"]
+    finally:
+        made.shutdown()
+        made.server_close()
+
+
 @pytest.mark.parametrize("path", ["/../server.py", "/..%2fserver.py", "/%2e%2e/scan.py", "//etc/passwd", "/api/nothing"])
 def test_nothing_else_is_served(server, path):
     assert ask(server, "GET", path)[0] == 404
