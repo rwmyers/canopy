@@ -105,7 +105,7 @@ class Tools:
             if rank is not None:
                 ranked.append((rank, KINDS.index(item["kind"]), len(name), item["id"], item))
         ranked.sort(key=lambda x: x[:4])
-        return {"found": len(ranked), "items": [self.short(x[4]) for x in ranked[:limit]]}
+        return {"found": len(ranked), "items": [self.short(x[4]) for x in ranked[:int(limit)]]}  # 2.0 is an integer in JSON
 
     def get_item(self, id: str) -> dict:
         item, graph = self.item(id), self.target.load()
