@@ -183,7 +183,7 @@ fn read_all(folder: &Path, name: &str, ignore: &Ignore) -> Result<Facts, String>
     files.sort();
     files.dedup();
     let project = ProjectFiles { name, folder, files };
-    let known = languages::load(&project);
+    let mut known = languages::load(&project);
     let mut facts = Facts { project: name.to_string(), commit: None, languages: vec![], files: vec![] };
     let mut used = vec![false; known.len()];
     for (shown, path) in &project.files {
@@ -201,6 +201,11 @@ fn read_all(folder: &Path, name: &str, ignore: &Ignore) -> Result<Facts, String>
         facts.files.push(found);
         used[at] = true;
     }
+    for language in &mut known {
+        let name = language.language().name;
+        let mut files: Vec<_> = facts.files.iter_mut().filter(|file| file.language == name).collect();
+        language.finish(&mut files);
+    }
     facts.languages = known.iter().zip(used).filter(|(_, used)| *used).map(|(l, _)| l.language()).collect();
     facts.commit = commit(folder);
     Ok(facts)
@@ -209,6 +214,11 @@ fn read_all(folder: &Path, name: &str, ignore: &Ignore) -> Result<Facts, String>
 /// Everything the scanners find in a folder. Call it from `deep`, and drop what it returns there.
 pub fn read_folder<S: AsRef<str>>(folder: &Path, name: &str, ignore: &[S]) -> Result<Facts, String> {
     read_all(folder, name, &Ignore::new(ignore))
+}
+
+/// The graph file's text. Call it from `deep`.
+pub fn graph<S: AsRef<str>>(folder: &Path, name: &str, ignore: &[S]) -> Result<String, String> {
+    Ok(venation::link::link(&read_folder(folder, name, ignore)?)?.text())
 }
 
 /// Runs something with room for deeply nested code, such as a long `else if` or sum.

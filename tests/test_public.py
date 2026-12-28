@@ -11,6 +11,7 @@ import pytest
 
 from canopy import facts, resolve
 from canopy.scan import scan
+from rust_version import PROGRAM
 
 PUBLIC = Path(os.environ.get("CANOPY_PUBLIC", "/nonexistent"))
 COMMITS = {"InfiniTime": "840348c", "ripgrep": "496a9db"}
@@ -60,6 +61,7 @@ def test_moved_and_rescanned(graph_of, tmp_path, name):
     assert json.loads((tmp_path / "out/graph.json").read_text()) == graph_of(name)
 
 
+@pytest.mark.skipif(bool(PROGRAM), reason="It counts inside the Python version. The Rust one makes the same graph")
 @pytest.mark.parametrize("name, least", [("InfiniTime", 1378), ("ripgrep", 3099)])
 def test_calls_through_an_object(monkeypatch, tmp_path, name, least):
     """Counts `object.method()` calls whose method name exists in the project. The spec's own

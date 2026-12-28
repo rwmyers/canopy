@@ -73,6 +73,10 @@ impl<'t> Node<'t> {
         self.children().into_iter().find(|c| c.is(kinds))
     }
 
+    pub fn parent(self) -> Option<Self> {
+        self.at.parent().map(|at| self.with(at))
+    }
+
     /// The field that one of its children is in.
     pub fn field_of(self, child: Self) -> Option<&'t str> {
         let position = self.children().iter().position(|c| *c == child)?;
@@ -139,6 +143,18 @@ pub fn inside(value: &str) -> &str {
     chars.as_str()
 }
 
+/// A node and everything in it, in the order of the source, without what's in the nodes that `enter` refuses.
+pub fn every<'t>(node: Node<'t>, enter: impl Fn(Node<'t>) -> bool) -> Vec<Node<'t>> {
+    let (mut found, mut stack) = (vec![], vec![node]);
+    while let Some(node) = stack.pop() {
+        found.push(node);
+        if enter(node) {
+            stack.extend(node.children().into_iter().rev());
+        }
+    }
+    found
+}
+
 pub fn count_errors(root: Node) -> u64 {
     if !root.at.has_error() {
         return 0;
@@ -153,7 +169,7 @@ pub fn count_errors(root: Node) -> u64 {
 
 /// The source of an expression on one line, with the bodies of closures left out.
 pub fn short(node: Node, closures: &[&str], blocks: &[&str]) -> String {
-    let (mut cuts, mut stack) = (vec![], vec![node]);
+    let (mut cuts, mut stack) = (vec![], if closures.is_empty() { vec![] } else { vec![node] });
     while let Some(here) = stack.pop() {
         if here.is(closures) && here != node {
             if let Some(body) = here.get("body").filter(|body| body.is(blocks)) {
@@ -181,10 +197,15 @@ pub fn until(node: Node, stop: Option<Node>) -> String {
 }
 
 /// Like a Python dictionary: a name keeps its first position and gets its last value.
-#[derive(Default)]
 pub struct Table<T> {
     entries: Vec<(String, T)>,
     position: std::collections::HashMap<String, usize>,
+}
+
+impl<T> Default for Table<T> {
+    fn default() -> Self {
+        Table { entries: vec![], position: Default::default() }
+    }
 }
 
 impl<T> Table<T> {
@@ -195,6 +216,13 @@ impl<T> Table<T> {
                 self.position.insert(name.clone(), self.entries.len());
                 self.entries.push((name, value));
             }
+        }
+    }
+
+    /// Keeps the value it already has.
+    pub fn set_first(&mut self, name: String, value: T) {
+        if !self.position.contains_key(&name) {
+            self.set(name, value);
         }
     }
 

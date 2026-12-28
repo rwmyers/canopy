@@ -1,9 +1,10 @@
 """Runs the Python and the Rust scanners on altered code and made-up folders, and compares them.
 
-    .venv/bin/python rust/tools/compare-scanners.py files|folders SEED COUNT CODE...
+    .venv/bin/python rust/tools/compare-scanners.py files|python|folders SEED COUNT CODE...
 
-`files` alters source files found in the CODE folders. `folders` makes COUNT small projects with
-random names, Cargo.toml files and patterns to ignore. Needs venation next to canopy, for its
+`files` alters C++ and Rust files found in the CODE folders. `python` alters COUNT Python files of
+each CODE folder where they are, because what Python finds depends on the files around them.
+`folders` makes COUNT small projects with random names, imports, Cargo.toml files and patterns to ignore. Needs venation next to canopy, for its
 tools/save-facts.py, and the Rust build in rust/target/release.
 """
 
@@ -11,6 +12,7 @@ import importlib.util
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,7 +34,7 @@ def load(path):
 save = load(HERE.parents[2] / "venation/tools/save-facts.py")
 compare = load(HERE / "compare-facts.py")
 from canopy import languages  # noqa: E402
-from canopy.languages import cpp, rust as rust_code  # noqa: E402
+from canopy.languages import cpp, python as python_code_file, rust as rust_code  # noqa: E402
 from canopy.scan import deep  # noqa: E402
 
 SUFFIXES = {".cpp": "cpp", ".cc": "cpp", ".c": "cpp", ".h": "cpp", ".hpp": "cpp", ".rs": "rust"}
@@ -51,6 +53,12 @@ WORDS = {
         || |x| |(a,b)| Box::new( <T as A>::b <T>::b Vec<u8> HashMap<A,B> Rc<A> ? .await ..= .. #[a] #![a] macro_rules!
         println!(""); as extern "C" const static type union ref box yield break 'a: loop r#fn r#"x"# *const *; fn(A)->B
         Some(Foo{}) Ok(1) A::B(2) A(3) dyn A+B [A;3] (A,) impl !A for try const{} _ self::a::{self,b as _,c::*}""".split(),
+    "python": b"""class def async lambda: *args **kwargs self cls super().__init__() super().run() return yield await if elif else:
+        for while with as try: except finally: match case _: global nonlocal import from . .. import* a.b.c Optional[A] A|None
+        list[A] dict[str,A] "A|B" Union[A,B] Self Literal["a"] tuple[A,...] : A = -> A @staticmethod @classmethod @property
+        @abstractmethod @overload Protocol A() a:=1 [x.y()for/**/x/**/in/**/z] (x) {x:y()} x[1:2] x[0] self.x cls() self.x: A = b = c
+        __init__ __private __all__ type/**/X=A TypeAlias assert del raise not None ... f"{a.b()}" x.values() pass; \t""".replace(
+        b"/**/", b"\xc2\xa0").split(b" "),
 }
 # Always compared too, because altered code rarely has them: text around the longest that's shown,
 # in letters of more than one byte, and separators that only Python counts as white space
@@ -66,6 +74,53 @@ CORNERS += [(".cpp", "".join(f"struct S{at} {{ {start}{name}<A, B> x; {start}{na
 CORNERS += [(".cpp", b"void f() { auto a = std::make_shared<A>(b()); a->c(); auto d = make_unique<x::D>(); d->e(); }"),
             (".rs", b"fn f() { let a = Box::new(A { b: c() }); a.d(); let e = Box::new(E::new()); e.g();"
                     b" let h = Box::new(i); let j = std::boxed::Box::new(J(1)); let k = Rc::new(K {}); Box::new(1, L {}); }")]
+
+
+PYTHON_CORNERS = "".join(
+    f"class C{at}:\n    a: {name}[A, B]\n    b: {name}[C]\n    c: 'typing.{name}[A, ...]'\n    d: {name}\n"
+    for at, name in enumerate(sorted({*python_code_file.HOLDS, *python_code_file.MAPS, *python_code_file.THROUGH, "tuple",
+                                      "Tuple", "Union", "Literal", "Type", "Callable"}))) + """
+class Shape(Protocol[T]):
+    def area(self): ...
+class Meta:
+    def __new__(cls, *args: A, b: B = 1, **more): return cls(b).make()
+    def __call__(self, x, /, y, *, z): return self(x)
+    @functools.cached_property
+    def make(self):
+        (self.a, self.b), self.c = one(), A()
+        self.d = self.e = B()
+        for self.f in range(3): pass
+        with open() as self.g, lock() as held: held.go()
+        self.a: A = other
+        def inner(q: A):
+            nonlocal held, r
+            held = q; q.run(); global s; s = 1
+        r = A(); r.run(); inner(r)
+    def __own(self): pass
+    def __init__(self): self.d = self.c = self.z = A()
+class Less(Meta):
+    def __own(self): pass
+    def __init__(self): self.__own()
+def match_it(a, b: A):
+    match a, b.c():
+        case A(x=1) | B(y): y.run()
+        case [first, *rest] if rest.go(): first.run()
+        case {"k": v, **others}: v.run()
+        case a.b.C() as whole: whole.run()
+        case str: pass
+    try: a()
+    except* (A, B) as error: error.run()
+    except m.E as error: error.run()
+    except: pass
+    else: b()
+    finally: c()
+    x = [p.run() for q in b.all() if q.ok() for p in q.each(lambda k, *v: k.run(v))]
+    any(p.run() for p in x); y = (yield b); z = a if b.ok() else b.no()
+    for i in x: pass
+    else: i.run()
+    while (n := b.next()): n.run()
+    else: n.stop()
+"""
 
 
 def alter(source, other, words, rng):
@@ -148,7 +203,62 @@ def files(rng, count, folders):
     return wrong or crashes
 
 
-NAMES = ["src", "lib", "bin", "a", "b-c", "tests", "mod", "main", "x.y", "é", "build", "cmake-build-1", "[z]", ".git", ".h"]
+PYTHON = [
+    "class A(B): pass\n", "from .{0} import {1}\n", "import {0}.{1}\n", "import {0} as {1}\n", "from {0} import *\n",
+    "from .. import {0}\n", "from {0}.{1} import A as B, {0}\n", "class B:\n    def run(self): pass\n", "from . import {0}\n",
+    "class C(A, B):\n    def run(self): self.go()\n    def go(self): super().run()\n", "def f(a: A):\n    from {0} import {1} as b\n    b.f(a)\n",
+    "class D(C):\n    def __init__(self): self.a = A()\n    @classmethod\n    def make(cls): return cls()\n", "{1} = {0}.A\n",
+    "class E(D, B):\n    def __init__(self): super().__init__()\n    def go(self): pass\n    def __own(self): pass\n", "x = A()\n",
+    "try:\n    from {0} import A\nexcept ImportError:\n    A = None\n", "if x:\n    import {0}\nelse:\n    class F(E): pass\n"]
+
+
+def python_code(rng):
+    parts = [rng.choice(PYTHON).replace("{0}", rng.choice(MODULES)).replace("{1}", rng.choice(MODULES))
+             for _ in range(rng.randrange(7))]
+    return "".join(parts)
+
+
+@deep
+def python(rng, count, folders):
+    files = [(Path(folder), path) for folder in folders for path in sorted(Path(folder).rglob("*.py"))]
+    sources = [path.read_bytes() for _, path in files]
+    wrong, crashes = 0, Counter()
+    for folder in map(Path, folders):
+        with tempfile.TemporaryDirectory() as place:
+            place = Path(place)
+            root, taken, graph = place / folder.name, place / "facts.json", place / "graph.json"
+            shutil.copytree(folder, root, ignore=shutil.ignore_patterns(".git"))
+            (root / "corners.py").write_text(PYTHON_CORNERS)
+            mine = [path.relative_to(folder) for of, path in files if of == folder]
+            for path in rng.sample(mine, min(count, len(mine))):
+                source = alter((root / path).read_bytes(), rng.choice(sources), WORDS["python"], rng)
+                try:
+                    language = languages.load()["python"]
+                    language.read("a.py", source)
+                    (root / path).write_bytes(source)
+                except Exception as error:
+                    last = traceback.extract_tb(error.__traceback__)[-1]
+                    crashes[f"{type(error).__name__} at {Path(last.filename).name}:{last.lineno}"] += 1
+                    Path(tempfile.gettempdir(), f"crash-{crashes.total()}.py").write_bytes(source)
+            save.main(root, taken, graph)
+            one, other = compare.tidy(json.loads(taken.read_text())), compare.tidy(rust(root))
+            if one != other:
+                wrong += 1
+                for its, theirs in zip(one["files"], other["files"]):
+                    if its != theirs:
+                        print(its["path"], compare.difference(its, theirs))
+            broken = sum(1 for file in one["files"] if file.get("parse_errors"))
+            done = subprocess.run([BINARY, "scan", root, "--out", place / "out"], capture_output=True)
+            if done.returncode or (place / "out/graph.json").read_bytes() != graph.read_bytes():
+                wrong += 1
+                print(f"another graph {done.stderr.decode()[-500:]}")
+            print(f"{folder.name}: {len(one['files'])} files, {broken} with parse errors")
+    print(f"{wrong} different. Python crashed on:", dict(crashes))
+    return wrong or crashes
+
+
+MODULES = ["src", "a", "b", "c", "a.b", "src.a", "plain", "plain.a", "main", ".a", "", "..", "x.y"]
+NAMES = ["src", "lib", "bin", "a", "b-c", "tests", "mod", "main", "x.y", "é", "b", "c", "build", "cmake-build-1", "[z]", ".git", ".h"]
 PATTERNS = ["*", "?", "s*", "[a-c]", "[!a]*", "[z]", "[[]z]", "src/", "/src", "a/b-c", "src/*.rs", "*.rs", "/", "", "*/a", "[a",
             "x.?", "a//", "//a/bin/", "[]a]", "[!]a]", "[c-a]", "[!c-a]", "[a-]", "b[-x]c", "**", "main.*", "[a-c-e]", "é"]
 STARTS = ["src/lib.rs", "./src/a.rs", "lib.rs", "a//main.rs", "../lib.rs", "src/bin/a.rs", "src/b-c.rs", "/src/lib.rs", "main.rs"]
@@ -176,10 +286,11 @@ def folders(rng, count, _):
             folder.mkdir()
             for _ in range(rng.randrange(1, 14)):
                 path = folder.joinpath(*(rng.choice(NAMES) for _ in range(rng.randrange(4))))
-                name = rng.choice(("Cargo.toml", rng.choice(NAMES) + rng.choice((".rs", ".rs", ".RS", ".h", ".Cpp", ""))))
+                name = rng.choice(("Cargo.toml", rng.choice(NAMES) + rng.choice((".rs", ".RS", ".h", ".Cpp", "", ".py", ".py", ".py")), "__init__.py"))
                 try:
                     path.mkdir(parents=True, exist_ok=True)
-                    (path / name).write_text(manifest(rng) if name == "Cargo.toml" else "struct A { b: C }\nmod d {}\n")
+                    (path / name).write_text(manifest(rng) if name == "Cargo.toml" else
+                                             python_code(rng) if name.endswith(".py") else "struct A { b: C }\nmod d {}\n")
                 except OSError:
                     continue  # a file has that name
             if rng.random() < .3:  # an ordinary crate
@@ -211,4 +322,4 @@ def folders(rng, count, _):
 
 if __name__ == "__main__":
     kind, seed, count, *code = sys.argv[1:]
-    sys.exit(bool({"files": files, "folders": folders}[kind](random.Random(int(seed)), int(count), code)))
+    sys.exit(bool({"files": files, "python": python, "folders": folders}[kind](random.Random(int(seed)), int(count), code)))

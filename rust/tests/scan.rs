@@ -81,6 +81,24 @@ fn links_a_call_to_its_method() {
 }
 
 #[test]
+fn knows_which_python_methods_a_subclass_overrides() {
+    let folder = Folder::new(
+        "python",
+        &[
+            ("pets/__init__.py", "from .base import Pet\n"),
+            ("pets/base.py", "class Pet:\n    def call(self): self.noise()\n    def noise(self): pass\n    def feed(self): pass\n"),
+            ("cat.py", "from pets import Pet\nclass Cat(Pet):\n    def noise(self): pass\n"),
+        ],
+    );
+    let facts = folder.read(&[]);
+    let functions = facts.files.iter().flat_map(|file| &file.functions);
+    let overridden: Vec<_> = functions.filter(|function| function.r#virtual).map(|function| (&*function.name, function.line)).collect();
+    assert_eq!(overridden, [("noise", 3)]);
+    let graph = venation::link::link(&facts).unwrap().text();
+    assert!(graph.contains(r#""from": "python:cat.py::Cat", "to": "python:pets/base.py::Pet""#), "{graph}");
+}
+
+#[test]
 fn survives_deep_nesting() {
     let sum = " + g()".repeat(20_000);
     let choices = "if (a) {} else ".repeat(20_000);

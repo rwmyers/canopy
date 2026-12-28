@@ -1,9 +1,6 @@
 """Compares two files of facts, such as Python's and Rust's.
 
-    python3 tools/compare-facts.py PYTHON.json RUST.json [MERGED.json]
-
-Rust doesn't read Python files yet. With MERGED.json, it writes Rust's facts with those files
-added from Python's, for `venation link`.
+    python3 tools/compare-facts.py PYTHON.json RUST.json
 """
 
 import json
@@ -36,27 +33,19 @@ def difference(one, other, path=""):
     return f"{path}: {str(one)[:300]!r} and {str(other)[:300]!r}"
 
 
-def main(python, rust, merged=None):
+def main(python, rust):
     one, other = (json.load(open(path)) for path in (python, rust))
-    later = [file for file in one["files"] if file["language"] == "python"]
-    files = {file["path"]: tidy(file) for file in one["files"] if file["language"] != "python"}
+    files = {file["path"]: tidy(file) for file in one["files"]}
     found = {file["path"]: tidy(file) for file in other["files"]}
     wrong = [f"{path}: only in one of them" for path in sorted(files.keys() ^ found.keys())]
     wrong += [f"{path}{difference(files[path], found[path])}" for path in files.keys() & found.keys()
               if files[path] != found[path]]
     if [file["path"] for file in other["files"]] != list(files):
         wrong.append("the files are in another order")
-    languages = [language for language in one["languages"] if language["name"] != "python"]
-    for key, value in {"languages": languages, "project": one["project"], "commit": one.get("commit")}.items():
-        if tidy(value) != tidy(other.get(key)):
-            wrong.append(f"{key}{difference(tidy(value), tidy(other.get(key)))}")
-    print("\n".join(wrong[:20]) or f"{len(files)} files have the same facts", f"({len(later)} more are Python's)")
-    if merged:
-        other["files"] = sorted(other["files"] + later, key=lambda file: file["path"])
-        other["languages"] = sorted(other["languages"] + [language for language in one["languages"]
-                                                          if language["name"] == "python"], key=lambda l: l["name"])
-        with open(merged, "w") as out:
-            json.dump(other, out, ensure_ascii=False)
+    for key in ("languages", "project", "commit"):
+        if tidy(one.get(key)) != tidy(other.get(key)):
+            wrong.append(f"{key}{difference(tidy(one.get(key)), tidy(other.get(key)))}")
+    print("\n".join(wrong[:20]) or f"{len(files)} files have the same facts")
     return len(wrong)
 
 

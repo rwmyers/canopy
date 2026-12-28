@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+import rust_version  # noqa: F401 - first, because the tests import what it replaces
+
 SRC = Path(__file__).resolve().parents[2]
 
 

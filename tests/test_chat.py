@@ -15,6 +15,7 @@ from canopy import chat, cli
 from canopy.scan import scan
 from canopy.server import Server, Target
 from canopy.tools import TOOLS, Tools
+from rust_version import COMMAND
 from test_server import ask
 
 STAND_IN = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).with_name('stand_in_cli.py')))} --mcp-config {{mcp_config}}"
@@ -119,6 +120,7 @@ def test_find_and_get(target):
     tools = Tools(target)
     found = json.loads(tools.call("find_items", {"query": "heater", "kinds": ["class"]}))
     assert [i["id"] for i in found["items"]] == ["cpp:app::Heater", "cpp:app::RelayHeater"]
+    assert len(json.loads(tools.call("find_items", {"query": "e", "limit": 2.0}))["items"]) == 2
     item = json.loads(tools.call("get_item", {"id": "cpp:app::Heater"}))
     assert {x["from"] for x in item["links"]} == {"cpp:app::RelayHeater", "cpp:app::Thermostat"}
     assert {"from": "cpp:app::Thermostat::tick(int)", "to": "cpp:app::Heater::on()", "certainty": "guessed"} in item["called_by"]
@@ -162,7 +164,7 @@ def test_no_connections_with_the_cli_off(checkout, tmp_path):
     log, env = tmp_path / "net.log", dict(os.environ)
     code, out = checkout("canopy-sample-firmware", "v1"), tmp_path / "out"
     trace = ["strace", "-f", "-qq", "-o", str(log), "-e", "trace=%network,execve"]
-    canopy = [sys.executable, "-m", "canopy"]
+    canopy = COMMAND
     subprocess.run([*canopy, "cli", "--off"], check=True, env=env, capture_output=True)
     try:
         subprocess.run([*trace, *canopy, "scan", str(code), "--out", str(out)], check=True, env=env, capture_output=True)

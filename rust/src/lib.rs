@@ -1,5 +1,9 @@
 //! Reads code by its syntax alone. `venation` makes the graph from what's found here.
 
+pub mod chat;
+pub mod files;
 pub mod languages;
 pub mod scan;
+pub mod server;
 mod syntax;
+pub mod tools;

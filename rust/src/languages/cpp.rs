@@ -1117,7 +1117,7 @@ impl Scanner for Cpp {
         }
     }
 
-    fn read(&self, _: &str, source: &[u8]) -> File {
+    fn read(&mut self, _: &str, source: &[u8]) -> File {
         let tree = parse(&self.grammar, source);
         let root = Node { at: tree.root_node(), source };
         let mut reader = Reader {

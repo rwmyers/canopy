@@ -1,6 +1,7 @@
 //! One file per language. Nothing else in canopy looks at the language.
 
 mod cpp;
+mod python;
 mod rust;
 
 use crate::scan::ProjectFiles;
@@ -13,12 +14,15 @@ pub trait Scanner {
     fn language(&self) -> Language;
 
     /// The facts in one file. `path` and `language` are filled in afterwards.
-    fn read(&self, path: &str, source: &[u8]) -> File;
+    fn read(&mut self, path: &str, source: &[u8]) -> File;
+
+    /// Fills in what's only known once every file has been read. The files are this language's, in that order.
+    fn finish(&mut self, _: &mut [&mut File]) {}
 }
 
 /// Every language, by name.
 pub fn load(project: &ProjectFiles) -> Vec<Box<dyn Scanner>> {
-    vec![Box::new(cpp::Cpp::new()), Box::new(rust::Rust::new(project))]
+    vec![Box::new(cpp::Cpp::new()), Box::new(python::Python::new(project)), Box::new(rust::Rust::new(project))]
 }
 
 /// Library methods whose result has a known relation to what they're called on.

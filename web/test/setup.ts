@@ -13,7 +13,8 @@ declare module "vitest" {
 /** Clones the samples at v1 and v2 and scans them, so the tests run on real graphs. */
 export default function setup(project: TestProject) {
   const work = mkdtempSync(join(tmpdir(), "canopy-web-"));
-  const canopy = join(root, ".venv/bin/canopy");
+  // CANOPY_RUST is the Rust version of the program
+  const canopy = process.env.CANOPY_RUST ? resolve(process.env.CANOPY_RUST) : join(root, ".venv/bin/canopy");
   for (const name of ["canopy-sample-firmware", "canopy-sample-sensor", "canopy-sample-notes"]) {
     for (const tag of ["v1", "v2"]) {
       const code = join(work, tag, name);

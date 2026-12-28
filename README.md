@@ -52,7 +52,7 @@ The setting is in `~/.config/canopy/settings.json`, not in the target directory 
 - `canopy/facts.py` is what a language file reports, and `canopy/resolve.py` joins those facts into the graph.
 - `canopy/server.py` serves the web UI. Its source is in `web/`, and the built copy in `canopy/ui/` is committed, so running canopy doesn't need Node.
 - `web/src/venation.wasm` has the rules for saved views. It's built from the [venation](../venation) project next to this one, with `tools/build-wasm.sh`, and is committed too.
-- `rust/` is the Rust version, which will replace the Python code. So far it has the C++ and Rust scanners. It links with venation, and pins the same grammars that Python uses.
+- `rust/` is the Rust version, which will replace the Python code. It does everything that the Python code does, with the same commands. It links and checks graphs with venation, pins the same grammars that Python uses, and has the web UI and the schemas inside the program.
 - `canopy/chat.py` runs the CLI, and `canopy/tools.py` is the MCP server with the five tools.
 - `canopy/schemas/` describes the JSON files.
 
@@ -79,16 +79,22 @@ npm test          # CANOPY_PUBLIC works here too
 
 ### The Rust version
 
-It needs Rust, and venation next to this folder:
+It needs Rust, and venation next to this folder. The program is `rust/target/release/canopy`, and takes the same commands as `.venv/bin/canopy`.
 
 ```bash
 cd rust
 cargo test --release
 cargo build --release
+(cd .. && CANOPY_RUST=rust/target/release/canopy .venv/bin/pytest)        # canopy's own tests, on the Rust program
+(cd ../web && CANOPY_RUST=../rust/target/release/canopy npm test)
 ../../venation/tools/check-projects.sh   # fetches the pinned projects and scans them with Python
 tools/compare-projects.sh                # their graphs have to be the same from Rust, byte for byte
 code=../../venation/.tools/projects/code
 ../.venv/bin/python tools/compare-scanners.py files 1 1000 $code/InfiniTime $code/ripgrep   # altered code
+../.venv/bin/python tools/compare-scanners.py python 1 1000 $code/pip   # altered Python code
 ../.venv/bin/python tools/compare-scanners.py folders 1 1000   # made-up crates, folders and patterns
+../.venv/bin/python tools/compare-answers.py 1 1000 ../../venation/.tools/projects/graphs/*   # the chat tools and the web server
 tools/test-compare.sh                    # plants mistakes in Rust, which the comparisons have to notice
 ```
+
+The two differ in a few places, on purpose. Rust words a wrong pattern's error in its own way, refuses `a@localhost` as an address, answers unknown HTTP methods with 404 instead of 501, and stops with a message at a source file whose name isn't UTF-8.
