@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import fnmatch
+import functools
 import json
 import os
 import subprocess
+import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from . import languages, resolve, schema
@@ -15,10 +18,38 @@ VERSION = 1
 # Bundled libraries and build output, as folder names anywhere in the project
 IGNORE = ["build", "target", "out", "dist", "node_modules", "third_party", "third-party", "vendor", "extern",
           "external", ".venv", "venv", "__pycache__", "cmake-build-*"]
+DEEPEST = 100_000  # how many calls inside each other a scan may need
 
 
 class ScanError(Exception):
     pass
+
+
+def deep(run):
+    """Code can be nested deeply, such as a long `else if` or sum, and canopy follows it with recursion."""
+    @functools.wraps(run)
+    def with_room(*args, **more):
+        out = {}
+
+        def work():
+            try:
+                out["result"] = run(*args, **more)
+            except BaseException as error:
+                out["error"] = error
+
+        limit, size = sys.getrecursionlimit(), threading.stack_size(1 << 30)
+        try:
+            sys.setrecursionlimit(max(limit, DEEPEST))
+            worker = threading.Thread(target=work)
+            worker.start()
+            worker.join()
+        finally:
+            threading.stack_size(size)
+            sys.setrecursionlimit(limit)
+        if "error" in out:
+            raise out["error"]
+        return out["result"]
+    return with_room
 
 
 def git(folder: Path, *args: str) -> bytes | None:
@@ -69,6 +100,7 @@ def commit(folder: Path) -> str | None:
     return head.decode().strip() + ("-dirty" if changed else "")
 
 
+@deep
 def make_graph(folder: Path, name: str, ignore: list[str]) -> dict:
     paths = [p for p in list_files(folder) if not ignored(p, ignore)]
     known = languages.load()
@@ -125,6 +157,7 @@ def load_project(target: Path) -> dict | None:
     return project
 
 
+@deep
 def scan(folder: Path | None, target: Path, ignore: list[str] | None = None) -> dict:
     """Scan, write the target directory and return the graph. `ignore` adds to the ignore list."""
     target = target.resolve()

@@ -142,3 +142,12 @@ def test_which_files(tmp_path):
     subprocess.run(["git", "init", "-q", code], check=True)
     subprocess.run(["git", "-C", code, "add", "a.cpp"], check=True)
     assert paths("three") == ["a.cpp"], "only what Git tracks"
+
+
+def test_scan_survives_deep_nesting(tmp_path):
+    code = tmp_path / "code"
+    code.mkdir()
+    (code / "a.cpp").write_text("int f() { " + "if (a) {} else " * 1000 + "{} return 1" + " + g()" * 1000 + "; }")
+    (code / "b.rs").write_text("fn f() { g()" + " + g()" * 1000 + "; }")
+    (code / "c.py").write_text("def f():\n    return g()" + " + g()" * 1000 + "\n")
+    assert len(scan(code, tmp_path / "out")["files"]) == 3
