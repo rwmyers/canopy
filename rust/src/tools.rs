@@ -16,7 +16,7 @@ const PROTOCOL: &str = "2025-06-18";
 const ABOUT: &str = "\
 Canopy scanned a codebase into a graph and is showing it to the user as a class or sequence diagram.
 These tools read that graph and can change what the diagram shows. Nothing here can change code, saved views or the graph.
-The scan reads syntax only. A link or call is certain, guessed (virtual or generic, or several matches) or unknown (no target found), so say so when an answer rests on a guess.
+The scan reads syntax only. A link or call is certain, guessed or unknown (no target found), so say so when an answer rests on a guess. A guess has a reason: virtual (another method may run instead), several (more than one thing has that name), ending (only the end of the full name matched) or generic (any type that fits may be used).
 When the user asks to see, show or hide something, look up the exact ids and call propose_filter. It applies at once and the user can undo it. Then say in a sentence or two what is now shown.
 Answers appear in a narrow chat box as plain text. Keep them short, without Markdown tables.";
 
@@ -332,7 +332,7 @@ fn find_items(graph: &Graph, given: &Value) -> Value {
 fn get_item(graph: &Graph, at: usize) -> Result<String, String> {
     let id = &graph.items[at].id;
     let mut out: Map<String, Value> = serde_json::from_str(graph.all[at].get()).map_err(|error| error.to_string())?;
-    let members: Vec<&Item> = graph.items.iter().filter(|item| item.owner.as_ref() == Some(id)).collect();
+    let members: Vec<&Item> = graph.items.iter().filter(|item| item.declared_in.as_ref() == Some(id)).collect();
     if !members.is_empty() {
         out.insert("members".to_string(), members.iter().map(|item| short(item)).collect::<Vec<_>>().into());
     }

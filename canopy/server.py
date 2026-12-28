@@ -47,7 +47,9 @@ class Target:
         stamp = path.stat().st_mtime_ns
         if stamp != self.stamp:
             graph = json.loads(path.read_text(encoding="utf-8"))
-            if graph.get("format") != "canopy-graph":
+            if graph.get("format") == "canopy-graph":
+                raise ScanError(f"{path} can't be read: it's from an older canopy. Scan the code again to open it")
+            if graph.get("format") != "venation":
                 raise ScanError(f"{path} isn't a canopy graph.")
             # A newer version still goes to the web UI, which says to update
             if graph.get("version") == VERSION:

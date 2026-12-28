@@ -93,7 +93,7 @@ export function message(model: Model, step: CallStep): string {
 export const methodTitle = (model: Model, id: string) => {
   const item = model.items.get(id);
   if (!item) return id;
-  return `${item.owner ? `${model.items.get(item.owner)!.name}${twin(item.owner)}::` : ""}${signature(item)}`;
+  return `${item.declared_in ? `${model.items.get(item.declared_in)!.name}${twin(item.declared_in)}::` : ""}${signature(item)}`;
 };
 
 // ---- where everything goes

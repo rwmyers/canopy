@@ -117,7 +117,7 @@ def make_graph(folder: Path, name: str, ignore: list[str]) -> dict:
         read.setdefault(language.name, {})[path] = found
         listed.append({"path": path, "language": language.name, "parse_errors": found.parse_errors})
     at = commit(folder)
-    return {"format": "canopy-graph", "version": VERSION, "project": name,
+    return {"format": "venation", "version": VERSION, "project": name,
             **({"commit": at} if at else {}), "files": listed, **resolve.build(known, read)}
 
 

@@ -13,7 +13,7 @@
   ],
   "properties": {
     "format": {
-      "const": "canopy-graph"
+      "const": "venation"
     },
     "version": {
       "const": 1
@@ -179,7 +179,7 @@
           "minLength": 1,
           "description": "What the language calls it, such as struct or trait. Shown as a label only."
         },
-        "owner": {
+        "declared_in": {
           "$ref": "#/$defs/id"
         },
         "namespace": {
@@ -203,7 +203,7 @@
         "name",
         "at",
         "kind",
-        "owner",
+        "declared_in",
         "visibility"
       ],
       "properties": {
@@ -224,7 +224,7 @@
         "kind": {
           "const": "field"
         },
-        "owner": {
+        "declared_in": {
           "$ref": "#/$defs/id"
         },
         "visibility": {
@@ -251,7 +251,7 @@
         "name",
         "at",
         "kind",
-        "owner",
+        "declared_in",
         "visibility",
         "virtual",
         "params"
@@ -274,7 +274,7 @@
         "kind": {
           "const": "method"
         },
-        "owner": {
+        "declared_in": {
           "$ref": "#/$defs/id"
         },
         "visibility": {
@@ -405,8 +405,7 @@
               ]
             },
             "why": {
-              "type": "string",
-              "minLength": 1
+              "enum": ["virtual", "several", "ending", "generic"]
             }
           },
           "additionalProperties": false
@@ -473,8 +472,7 @@
               ]
             },
             "why": {
-              "type": "string",
-              "minLength": 1
+              "enum": ["virtual", "several", "ending", "generic"]
             }
           },
           "additionalProperties": false
@@ -537,8 +535,7 @@
               ]
             },
             "why": {
-              "type": "string",
-              "minLength": 1
+              "enum": ["virtual", "several", "ending", "generic"]
             }
           },
           "additionalProperties": false,

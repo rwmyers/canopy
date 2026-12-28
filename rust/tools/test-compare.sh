@@ -76,7 +76,6 @@ try() {
   copy=$(mktemp -d "$place/XXXX")
   mkdir -p "$copy/rust" && cp -r "$here/src" "$here/Cargo.toml" "$here/Cargo.lock" "$copy/rust"
   ln -s "$here/../canopy" "$copy/canopy" # the web UI and the schemas
-  sed -i "s#\.\./\.\./venation#$(cd "$here/../../venation" && pwd)#" "$copy/rust/Cargo.toml"
   if [ -n "$from" ]; then
     sed -i "s~$from~$to~" "$copy/rust/src/$file"
     if cmp -s "$copy/rust/src/$file" "$here/src/$file"; then echo "BAD   $name: nothing to change"; return 1; fi

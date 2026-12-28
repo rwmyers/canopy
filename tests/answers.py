@@ -6,6 +6,13 @@ The order of classes, functions, links and bodies doesn't matter. Everything ins
 """
 
 
+# The answer files have the reason for a guess in words
+VIRTUAL = {"cpp": "virtual method, a subclass may run instead", "rust": "trait method, any type with this trait may run",
+           "python": "another class may run instead"}
+WHY = {"several": "several matches", "ending": "matched by the end of its name only",
+       "generic": "generic type, any type that fits may be used"}
+
+
 def places(item):
     return " @ " + ", ".join(f"{p['file']}:{p['line']} {p['role']}" for p in item["at"])
 
@@ -19,7 +26,7 @@ def flags(item, *names):
 
 
 def member(item):
-    start = item["owner"]
+    start = item["declared_in"]
     return item["id"].removeprefix(start) if item["id"].startswith(start) else item["id"]
 
 
@@ -32,7 +39,7 @@ def item_line(item):
     match item["kind"]:
         case "class":
             return (f"class {item['id']} form={item['form']}" + (f" {item['visibility']}" if "visibility" in item else "")
-                    + (f" in {item['owner']}" if "owner" in item else "")
+                    + (f" in {item['declared_in']}" if "declared_in" in item else "")
                     + (f" ns={item['namespace']}" if "namespace" in item else "") + places(item))
         case "field":
             return (f"  field {member(item)} {item['visibility']}"
@@ -48,41 +55,42 @@ def item_line(item):
 def link_line(link):
     to = link["to"] or f'? "{link["text"]}"'
     via = f" via {link['via'].removeprefix(link['from'])}" if "via" in link else ""
-    return f"link {link['kind']} {link['from']} -> {to}{via} {link['certainty']}" + why(link)
+    return f"link {link['kind']} {link['from']} -> {to}{via} {link['certainty']}" + why(link, link["from"])
 
 
-def why(entry):
-    return f" ({entry['why']})" if "why" in entry else ""
+def why(entry, item_id):
+    words = {**WHY, "virtual": VIRTUAL[item_id.partition(":")[0]]}
+    return f" ({words[entry['why']]})" if "why" in entry else ""
 
 
-def steps(body, depth):
+def steps(body, depth, caller):
     pad = "  " * depth
     for s in body:
         start = f"{pad}{s['line']} "
         match s["step"]:
             case "call":
-                yield start + f"call {s['text']} => {s['certainty']}" + (" " + " | ".join(s["to"]) if s["to"] else "") + why(s)
+                yield start + f"call {s['text']} => {s['certainty']}" + (" " + " | ".join(s["to"]) if s["to"] else "") + why(s, caller)
             case "if":
                 yield start + f"if {s['condition']}"
                 yield f"{pad}  then"
-                yield from steps(s["then"], depth + 2)
+                yield from steps(s["then"], depth + 2, caller)
                 if "else" in s:
                     yield f"{pad}  else"
-                    yield from steps(s["else"], depth + 2)
+                    yield from steps(s["else"], depth + 2, caller)
             case "loop" | "closure":
                 yield start + f"{s['step']} {s['text']}"
-                yield from steps(s["body"], depth + 1)
+                yield from steps(s["body"], depth + 1, caller)
             case "switch":
                 yield start + f"switch {s['on']}"
                 for case in s["cases"]:
                     yield f"{pad}  case {case['label']}"
-                    yield from steps(case["body"], depth + 2)
+                    yield from steps(case["body"], depth + 2, caller)
             case "try":
                 yield start + "try"
-                yield from steps(s["body"], depth + 1)
+                yield from steps(s["body"], depth + 1, caller)
                 for case in s["handlers"]:
                     yield f"{pad}  handler {case['label']}"
-                    yield from steps(case["body"], depth + 2)
+                    yield from steps(case["body"], depth + 2, caller)
             case "return":
                 yield start + "return" + (f" {s['text']}" if "text" in s else "")
 
@@ -94,10 +102,10 @@ def blocks(graph) -> list[str]:
         if item["kind"] in ("class", "function"):
             out.append(item_line(item))
         else:
-            assert out[-1].startswith(f"class {item['owner']} "), "a member has to follow its class"
+            assert out[-1].startswith(f"class {item['declared_in']} "), "a member has to follow its class"
             out[-1] += "\n" + item_line(item)
     out += [link_line(x) for x in graph["links"]]
-    out += ["\n".join([f"body {name}", *steps(body, 1)]) for name, body in graph["bodies"].items()]
+    out += ["\n".join([f"body {name}", *steps(body, 1, name)]) for name, body in graph["bodies"].items()]
     return sorted(out)
 
 

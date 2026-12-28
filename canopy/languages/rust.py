@@ -532,7 +532,6 @@ class Rust(f.Language):
     name = "rust"
     extensions = (".rs",)
     project_files = ("Cargo.toml",)
-    virtual_why = "trait method, any type with this trait may run"
     library = {
         **dict.fromkeys(("iter", "iter_mut", "into_iter", "as_ref", "as_mut", "as_deref", "as_deref_mut", "get",
                          "get_mut", "first", "last", "first_mut", "last_mut", "next", "pop", "pop_front", "pop_back",

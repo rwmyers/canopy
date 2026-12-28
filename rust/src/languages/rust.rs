@@ -912,7 +912,6 @@ impl Scanner for Rust {
     fn language(&self) -> Language {
         Language {
             name: "rust".to_string(),
-            virtual_why: "trait method, any type with this trait may run".to_string(),
             override_is_virtual: false,
             library: library(SAME, ELEMENT),
         }

@@ -66,7 +66,7 @@ function ranked<T>(all: T[], query: string, name: (t: T) => string, full: (t: T)
 
 export const itemOptions = (model: Model, kinds: string[]) => (query: string): Option[] =>
   ranked(model.graph.items.filter((i) => kinds.includes(i.kind)), query, (i) => i.name, (i) => i.id)
-    .map((i) => ({ key: i.id, text: i.name, note: `${i.form ?? i.kind} · ${i.owner ? model.items.get(i.owner)?.name : i.namespace || i.at[0]!.file}` }));
+    .map((i) => ({ key: i.id, text: i.name, note: `${i.form ?? i.kind} · ${i.declared_in ? model.items.get(i.declared_in)?.name : i.namespace || i.at[0]!.file}` }));
 
 export const pathOptions = (paths: string[], note: string) => (query: string): Option[] =>
   ranked(paths, query, (p) => p, (p) => p).map((p) => ({ key: p, text: p, note }));
@@ -75,7 +75,7 @@ export const pathOptions = (paths: string[], note: string) => (query: string): O
 export const startOptions = (model: Model) => {
   const starts = model.graph.items.filter((i) => model.graph.bodies[i.id]);
   return (query: string): Option[] => ranked(starts, query, (i) => i.name, (i) => i.id)
-    .map((i) => ({ key: i.id, text: signature(i), note: i.owner ? model.items.get(i.owner)!.name : i.namespace || i.at[0]!.file }));
+    .map((i) => ({ key: i.id, text: signature(i), note: i.declared_in ? model.items.get(i.declared_in)!.name : i.namespace || i.at[0]!.file }));
 };
 
 export const searchOptions = (model: Model) => {

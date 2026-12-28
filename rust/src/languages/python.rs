@@ -1115,7 +1115,6 @@ impl Scanner for Python {
         ];
         Language {
             name: "python".to_string(),
-            virtual_why: "another class may run instead".to_string(),
             override_is_virtual: false,
             library: library.map(|(name, relation)| (name.to_string(), relation)).into(),
         }

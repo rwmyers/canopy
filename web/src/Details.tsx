@@ -3,6 +3,7 @@ import { api, type SourcePlace } from "./api";
 import type { Selection } from "./ClassDiagram";
 import { callsIn, signature, twin, type Edge, type Model } from "./model";
 import type { CallStep, Filters, Item } from "./types";
+import { inWords } from "./why";
 
 interface Props {
   model: Model;
@@ -32,7 +33,7 @@ export function Details({ model, selected, ...rest }: Props) {
 function ItemButton({ model, id, select }: { model: Model; id: string; select: (s: Selection) => void }) {
   const item = model.items.get(id);
   if (!item) return <span>{model.boxes.get(id)?.title ?? id}</span>;
-  const owner = item.owner && item.kind !== "class" ? `${model.items.get(item.owner)?.name}::` : "";
+  const owner = item.declared_in && item.kind !== "class" ? `${model.items.get(item.declared_in)?.name}::` : "";
   return <button className="go" title={id} onClick={() => select({ item: id })}>{owner}{item.kind === "class" ? item.name + twin(id) : signature(item)}</button>;
 }
 
@@ -56,7 +57,7 @@ function CallDetails({ model, call, caller, select, follow }: { model: Model; ca
     <section>
       <p className="what">{call.certainty} call</p>
       <h2>{call.text}</h2>
-      {call.why && <p>Guessed: {call.why}.</p>}
+      {call.why && <p>Guessed: {inWords(call.why, caller)}.</p>}
       {call.to.length ? (
         <div className="links targets"><h3>{call.to.length > 1 ? "Possible targets" : call.certainty === "certain" ? "Target" : "Possible target"}</h3>
           <ul>{call.to.map((id) => (
@@ -124,7 +125,7 @@ function ItemDetails({ model, item, select, setNear, hide, follow }: Omit<Props,
       {callers.length > 0 && <div className="links"><h3>Called by</h3><ul>{callers.map((id) => (
         <li key={id}><ItemButton model={model} id={id} select={select} /></li>))}</ul></div>}
       {calls.length > 0 && <div className="links"><h3>Calls</h3><ul>{calls.map((c, i) => (
-        <li key={i} className={c.certainty} title={c.why}>{c.to.length
+        <li key={i} className={c.certainty} title={inWords(c.why, item.id)}>{c.to.length
           ? c.to.map((t) => <ItemButton key={t} model={model} id={t} select={select} />) : <code>{c.text}</code>}</li>))}</ul></div>}
       <h3>Source</h3>
       {problem && <p className="problem">{problem}</p>}

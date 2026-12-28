@@ -8,9 +8,11 @@ from pathlib import PurePosixPath
 
 from . import facts as f
 
-SEVERAL = "several matches"
-BY_NAME = "matched by the end of its name only"
-GENERIC = "generic type, any type that fits may be used"
+# Why something is a guess. The web UI puts these into words
+VIRTUAL = "virtual"    # another method may run instead
+SEVERAL = "several"
+BY_NAME = "ending"     # only the end of the full name matched
+GENERIC = "generic"    # any type that fits may be used
 
 
 @dataclass(eq=False)
@@ -490,13 +492,13 @@ class Resolver:
             decl = entry.decl
             yield {
                 "id": entry.id, "kind": "class", "name": decl.name, "form": decl.form,
-                **({"owner": entry.owner.id} if entry.owner else {}),
+                **({"declared_in": entry.owner.id} if entry.owner else {}),
                 **({"namespace": decl.namespace} if decl.namespace else {}),
                 **({"visibility": decl.visibility} if decl.visibility else {}),
                 "at": [{"file": entry.file, "line": decl.line, "end": max(decl.line, decl.end), "role": "definition"}]}
             for item in entry.fields:
                 yield {
-                    "id": item.id, "kind": "field", "name": item.decl.name, "owner": entry.id,
+                    "id": item.id, "kind": "field", "name": item.decl.name, "declared_in": entry.id,
                     "visibility": item.decl.visibility,
                     **({"type": self.type_json(item.decl.type, entry, item.file)} if item.decl.type else {}),
                     "at": [{"file": item.file, "line": item.decl.line,
@@ -515,7 +517,7 @@ class Resolver:
         visibility = next((d.visibility for d in every if d.visibility), None)
         return {
             "id": entry.id, "kind": "method" if method else "function", "name": decl.name,
-            **({"owner": entry.owner.id} if method else {}),
+            **({"declared_in": entry.owner.id} if method else {}),
             **({"namespace": namespace} if namespace else {}),
             **({"visibility": visibility or "public"} if method or visibility else {}),
             **({"virtual": entry.virtual} if method else {}),
@@ -712,7 +714,7 @@ class Body:
             others = [m for c in below for m in c.methods
                       if m not in targets and any(resolver.overrides(m, t) for t in targets)]
             targets += sorted(others, key=lambda x: x.id)
-            sure = {"certainty": "guessed", "why": resolver.language.virtual_why}
+            sure = {"certainty": "guessed", "why": VIRTUAL}
         elif len(targets) > 1:
             sure = {"certainty": "guessed", "why": SEVERAL}
         elif loose:

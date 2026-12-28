@@ -7,6 +7,9 @@ import { arrange, fit, startSize, type Size } from "../src/layout";
 import { Model } from "../src/model";
 import { acceptRename, keepPlaces, openView, suggestRenames } from "../src/rules";
 import type { Filters, Graph } from "../src/types";
+import { inWords } from "../src/why";
+// @ts-expect-error It has no types
+import { make } from "../tools/types.mjs";
 
 const load = (name: string) => new Model(JSON.parse(readFileSync(join(inject("work"), name, "graph.json"), "utf8")) as Graph);
 const firmware = load("canopy-sample-firmware-v1"), sensor = load("canopy-sample-sensor-v1");
@@ -160,5 +163,18 @@ describe("venation's rules for saved views", () => {
     const pair = (old: string, to: string, shared: number) => ({ old, new: to, shared, before: 4, after: 4, same_title: false });
     const pairs = [pair("a", "x", 3), pair("a", "y", 4), pair("c", "z", 2)];
     expect(suggestRenames(pairs)).toEqual([pairs[1]]);
+  });
+});
+
+describe("the graph format", () => {
+  test("its types are the ones venation's schema gives", () => {
+    expect(readFileSync(new URL("../src/graph.ts", import.meta.url), "utf8")).toBe(make());
+  });
+
+  test("a virtual call is put into the words of its language", () => {
+    expect(inWords("virtual", "rust:app::run()")).toBe("trait method, any type with this trait may run");
+    expect(inWords("virtual", "zig:run()")).toBe("another method may run instead");
+    expect(inWords("ending", "cpp:run()")).toBe("matched by the end of its name only");
+    expect(inWords(undefined, "cpp:run()")).toBeUndefined();
   });
 });

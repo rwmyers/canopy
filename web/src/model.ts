@@ -1,4 +1,5 @@
 import type { Certainty, Graph, Item, LinkKind, Step } from "./types";
+import { inWords } from "./why";
 
 /** A box in the class diagram: a class, the free functions of one file, or a type from outside the project. */
 export interface Box {
@@ -19,6 +20,7 @@ export interface Edge {
   from: string;
   to: string;
   certainty: Certainty;
+  /** In words */
   why?: string;
   /** The fields or calls behind this arrow */
   through: string[];
@@ -64,7 +66,7 @@ export class Model {
           });
         }
         this.boxes.get(id)!.members.push(item);
-      } else this.boxes.get(item.owner!)?.members.push(item);
+      } else this.boxes.get(item.declared_in!)?.members.push(item);
       if (item.namespace) for (const n of prefixes(item.namespace, "::")) namespaces.add(n);
     }
     for (const f of graph.files) for (const p of prefixes(f.path, "/").slice(0, -1)) folders.add(p);
@@ -79,7 +81,7 @@ export class Model {
     const item = this.items.get(id);
     if (!item) return this.boxes.has(id) ? id : undefined;
     if (item.kind === "class") return id;
-    return item.owner ?? `functions:${item.at[0]!.file}`;
+    return item.declared_in ?? `functions:${item.at[0]!.file}`;
   }
 
   private connect() {
@@ -99,14 +101,14 @@ export class Model {
       }
       // A function's own name says which one in its box this is about
       const from = this.boxOf(link.from) ?? link.from;
-      add(link.kind, from, to, link.certainty, link.why, this.items.get(link.via ?? (from === link.from ? "" : link.from))?.name);
+      add(link.kind, from, to, link.certainty, inWords(link.why, link.from), this.items.get(link.via ?? (from === link.from ? "" : link.from))?.name);
     }
     for (const [caller, body] of Object.entries(this.graph.bodies)) {
       const from = this.boxOf(caller);
       for (const call of callsIn(body)) {
         for (const target of call.to) {
           const to = this.boxOf(target);
-          if (from && to && from !== to) add("calls", from, to, call.certainty, call.why, this.items.get(target)!.name);
+          if (from && to && from !== to) add("calls", from, to, call.certainty, inWords(call.why, caller), this.items.get(target)!.name);
         }
       }
     }

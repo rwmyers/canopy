@@ -180,7 +180,7 @@ pub struct Item {
     pub kind: String,
     pub name: String,
     pub form: Option<String>,
-    pub owner: Option<String>,
+    pub declared_in: Option<String>,
     #[serde(default)]
     pub namespace: String,
     pub at: Vec<Place>,
@@ -228,7 +228,10 @@ pub struct Graph {
 impl Graph {
     pub fn read(text: String) -> Result<Graph, String> {
         let head: Head = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-        if head.format != "canopy-graph" {
+        if head.format == "canopy-graph" {
+            return Err("it's from an older canopy. Scan the code again to open it".to_string());
+        }
+        if head.format != "venation" {
             return Err("it isn't a canopy graph".to_string());
         }
         // A newer version still goes to the web UI, which says to update

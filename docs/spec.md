@@ -76,7 +76,7 @@ One JSON file holds the whole graph, and it’s the only thing the web UI and ch
 
 ```json
 {
-  "format": "canopy-graph",
+  "format": "venation",
   "version": 1,
   "project": "canopy-sample-firmware",
   "commit": "a1b2c3d",
@@ -89,21 +89,21 @@ One JSON file holds the whole graph, and it’s the only thing the web UI and ch
     { "id": "cpp:app::Heater", "kind": "class", "name": "Heater",
       "at": [{ "file": "src/Heater.h", "line": 3, "role": "definition" }] },
     { "id": "cpp:app::Heater::on()", "kind": "method", "name": "on",
-      "owner": "cpp:app::Heater", "visibility": "public", "virtual": true,
+      "declared_in": "cpp:app::Heater", "visibility": "public", "virtual": true,
       "params": [], "returns": { "text": "void" },
       "at": [{ "file": "src/Heater.h", "line": 6, "role": "declaration" }] },
     { "id": "cpp:app::Heater::off()", "kind": "method", "name": "off",
-      "owner": "cpp:app::Heater", "visibility": "public", "virtual": false,
+      "declared_in": "cpp:app::Heater", "visibility": "public", "virtual": false,
       "params": [], "returns": { "text": "void" },
       "at": [{ "file": "src/Heater.h", "line": 7, "role": "declaration" }] },
     { "id": "cpp:app::Thermostat", "kind": "class", "name": "Thermostat",
       "at": [{ "file": "src/Thermostat.h", "line": 4, "role": "definition" }] },
     { "id": "cpp:app::Thermostat::heater", "kind": "field", "name": "heater",
-      "owner": "cpp:app::Thermostat", "visibility": "private",
+      "declared_in": "cpp:app::Thermostat", "visibility": "private",
       "type": { "text": "Heater&", "item": "cpp:app::Heater" },
       "at": [{ "file": "src/Thermostat.h", "line": 9, "role": "definition" }] },
     { "id": "cpp:app::Thermostat::tick(int)", "kind": "method", "name": "tick",
-      "owner": "cpp:app::Thermostat", "visibility": "public", "virtual": false,
+      "declared_in": "cpp:app::Thermostat", "visibility": "public", "virtual": false,
       "params": [{ "name": "celsius", "type": { "text": "int" } }],
       "returns": { "text": "void" },
       "at": [
@@ -121,7 +121,7 @@ One JSON file holds the whole graph, and it’s the only thing the web UI and ch
         "then": [
           { "step": "call", "line": 7, "text": "heater.on()",
             "to": ["cpp:app::Heater::on()"], "certainty": "guessed",
-            "why": "virtual method, a subclass may run instead" }
+            "why": "virtual" }
         ],
         "else": [
           { "step": "call", "line": 9, "text": "heater.off()",
@@ -138,7 +138,8 @@ The example leaves out the constructors and two plain fields to stay short.
 - **Ids** are built from the language, the full name and the parameter types, never from line numbers. A Rust id uses the crate and module path, plus the trait name for a method that comes from a trait. Module paths follow the files, so moving a Rust file counts as a rename. Python ids include the file. If two items still share an id, the file path is added to both.
 - **Links** are `inherits`, `implements`, `uses` and `calls`. A class uses the types of its fields. A function outside any class uses the types of its parameters and local variables, and has no `via`. `calls` is worked out from the bodies, so it isn’t stored twice.
 - **Bodies** list steps in source order: `call`, `if`, `loop`, `switch`, `try`, `closure` and `return`. A Rust `match` is a `switch`. In C++, creating an object is a `call` to its constructor, if the class declares one. The sequence diagram draws these.
-- **Certainty** is `certain` (one matching target in the project), `guessed` (a virtual or trait call, or several matches, all listed in `to`) or `unknown` (no target found, such as a library call).
+- **Certainty** is `certain` (one matching target in the project), `guessed` (a virtual or trait call, or several matches, all listed in `to`) or `unknown` (no target found, such as a library call). A guess has a reason in `why`: `virtual`, `several`, `ending` or `generic`. The web UI puts it into words.
+- **Format:** it's called `venation`, and [venation's FORMAT.md](../../venation/FORMAT.md) describes it in full.
 - **Version** goes up when an old reader would misread the file. The web UI refuses a newer version and says to update.
 
 ## Web UI

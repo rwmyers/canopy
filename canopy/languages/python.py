@@ -718,7 +718,6 @@ class Reader:
 class Python(f.Language):
     name = "python"
     extensions = (".py",)
-    virtual_why = "another class may run instead"
     library = {"copy": "same", "values": "element", "pop": "element", "popleft": "element"}
 
     def __init__(self):

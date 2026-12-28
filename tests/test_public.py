@@ -38,7 +38,7 @@ def test_infinitime_classes(graph_of):
     graph = graph_of("InfiniTime")
     assert sum(1 for x in graph["links"] if x["kind"] == "inherits" and x["from"].startswith("cpp:")) == 58
     fields = [i for i in graph["items"] if i["kind"] == "field"
-              and i["owner"] == "cpp:Pinetime::System::SystemTask"]
+              and i["declared_in"] == "cpp:Pinetime::System::SystemTask"]
     assert len(fields) == 32
 
 
@@ -46,7 +46,7 @@ def test_ripgrep_classes(graph_of):
     graph = graph_of("ripgrep")
     form = {i["id"]: i["form"] for i in graph["items"] if i["kind"] == "class"}
     assert Counter(form.values()) == {"struct": 291, "enum": 72, "trait": 7}
-    assert sum(1 for i in graph["items"] if i["kind"] == "field" and form[i["owner"]] == "struct"
+    assert sum(1 for i in graph["items"] if i["kind"] == "field" and form[i["declared_in"]] == "struct"
                and not i["name"].isdigit()) == 712
 
 

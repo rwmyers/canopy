@@ -16,7 +16,7 @@ KINDS = ["class", "function", "field", "method"]
 PROTOCOL = "2025-06-18"
 ABOUT = """Canopy scanned a codebase into a graph and is showing it to the user as a class or sequence diagram.
 These tools read that graph and can change what the diagram shows. Nothing here can change code, saved views or the graph.
-The scan reads syntax only. A link or call is certain, guessed (virtual or generic, or several matches) or unknown (no target found), so say so when an answer rests on a guess.
+The scan reads syntax only. A link or call is certain, guessed or unknown (no target found), so say so when an answer rests on a guess. A guess has a reason: virtual (another method may run instead), several (more than one thing has that name), ending (only the end of the full name matched) or generic (any type that fits may be used).
 When the user asks to see, show or hide something, look up the exact ids and call propose_filter. It applies at once and the user can undo it. Then say in a sentence or two what is now shown.
 Answers appear in a narrow chat box as plain text. Keep them short, without Markdown tables."""
 
@@ -110,7 +110,7 @@ class Tools:
     def get_item(self, id: str) -> dict:
         item, graph = self.item(id), self.target.load()
         out = dict(item)
-        members = [self.short(i) for i in graph["items"] if i.get("owner") == id]
+        members = [self.short(i) for i in graph["items"] if i.get("declared_in") == id]
         inside = {id, *(m["id"] for m in members)}
         keep = ("kind", "from", "to", "via", "text", "certainty", "why")
         links = [{k: x[k] for k in keep if k in x} for x in graph["links"] if id in (x["from"], x["to"], x.get("via"))]

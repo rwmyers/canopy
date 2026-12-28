@@ -1111,7 +1111,6 @@ impl Scanner for Cpp {
     fn language(&self) -> Language {
         Language {
             name: "cpp".to_string(),
-            virtual_why: "virtual method, a subclass may run instead".to_string(),
             override_is_virtual: true,
             library: library(&["get", "lock", "data"], &["front", "back", "top", "at", "value", "load"]),
         }

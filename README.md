@@ -33,6 +33,8 @@ Then look at it:
 
 That prints an address for your browser. It only answers on this machine. From another one, use an SSH tunnel: `ssh -L 8421:localhost:8421 nexus`. The page loads nothing from the internet.
 
+A scan from before the format was called `venation` has to be made again, with `canopy scan --out` and its folder. Saved views stay as they are.
+
 ### Chat
 
 The chat box runs a CLI on this machine, once per message. By default that's Claude Code, and it has to be installed and signed in. It runs in an empty folder and gets only canopy's five tools: `find_items`, `get_item`, `get_calls`, `read_source` and `propose_filter`. Your messages, and the items and source lines the CLI asks for, may go to a hosted model. Everything else stays here.
@@ -52,9 +54,10 @@ The setting is in `~/.config/canopy/settings.json`, not in the target directory 
 - `canopy/facts.py` is what a language file reports, and `canopy/resolve.py` joins those facts into the graph.
 - `canopy/server.py` serves the web UI. Its source is in `web/`, and the built copy in `canopy/ui/` is committed, so running canopy doesn't need Node.
 - `web/src/venation.wasm` has the rules for saved views. It's built from the [venation](../venation) project next to this one, with `tools/build-wasm.sh`, and is committed too.
+- `web/src/graph.ts` has the graph's types, made from venation's schema. `cd web && npm run types` makes it again.
 - `rust/` is the Rust version, which will replace the Python code. It does everything that the Python code does, with the same commands. It links and checks graphs with venation, pins the same grammars that Python uses, and has the web UI and the schemas inside the program.
 - `canopy/chat.py` runs the CLI, and `canopy/tools.py` is the MCP server with the five tools.
-- `canopy/schemas/` describes the JSON files.
+- `canopy/schemas/` describes the JSON files. The graph file's format is venation's, and `graph.schema.json` is a stricter version of its schema.
 
 ## Tests
 
@@ -79,7 +82,7 @@ npm test          # CANOPY_PUBLIC works here too
 
 ### The Rust version
 
-It needs Rust, and venation next to this folder. The program is `rust/target/release/canopy`, and takes the same commands as `.venv/bin/canopy`.
+It needs Rust, and venation in `~/src/venation`. `rust/Cargo.toml` names a tag of that repo and its full path, so change the path there if you move it. To use a newer venation, name its tag there, then run `npm run types` in `web/`. The program is `rust/target/release/canopy`, and takes the same commands as `.venv/bin/canopy`.
 
 ```bash
 cd rust

@@ -131,7 +131,7 @@ def test_calls_and_source(target):
     tick = {"id": "cpp:app::Thermostat::tick(int)"}
     assert tools.call("get_calls", tick).splitlines() == [
         "6: if celsius < target", "  then",
-        "    7: call heater.on() -> cpp:app::Heater::on() or cpp:app::RelayHeater::on() [guessed] (virtual method, a subclass may run instead)",
+        "    7: call heater.on() -> cpp:app::Heater::on() or cpp:app::RelayHeater::on() [guessed] (virtual)",
         "  else", "    9: call heater.off() -> cpp:app::Heater::off() [certain]"]
     source = tools.call("read_source", tick)
     assert "7      heater.on();" in source and "Thermostat.cpp:5 (definition)" in source

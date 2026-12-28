@@ -3,6 +3,7 @@ import type { Selection } from "./ClassDiagram";
 import type { Doc } from "./history";
 import type { Model } from "./model";
 import { columnPlaces, draw, methodTitle, type CallRow, type Column, type Drawing, type FrameRow, type Place, type ReturnRow, type Sequence } from "./sequence";
+import { inWords } from "./why";
 
 interface Props {
   model: Model;
@@ -118,7 +119,7 @@ const Steps = memo(function Steps({ model, drawing, places, selected, select, is
 
 function Call({ model, row, on, isNew, select }: { model: Model; row: CallRow; on: boolean; isNew: boolean; select: Props["select"] }): ReactNode {
   const { step, closed, caller } = row.node, across = row.to !== undefined && row.to !== row.from;
-  const title = [step.to.length ? step.to.map((id) => methodTitle(model, id)).join("\nor ") : "No target found in this project", step.why && `Guessed: ${step.why}`, closed && CLOSED[closed]].filter(Boolean).join("\n");
+  const title = [step.to.length ? step.to.map((id) => methodTitle(model, id)).join("\nor ") : "No target found in this project", step.why && `Guessed: ${inWords(step.why, caller)}`, closed && CLOSED[closed]].filter(Boolean).join("\n");
   return (
     <button className={`call ${step.certainty}${on ? " on" : ""}${across ? " across" : ""}`} title={title}
       style={{ left: row.x, top: row.y, width: row.width }} onClick={() => select({ call: step, caller })}

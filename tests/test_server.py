@@ -115,3 +115,17 @@ def test_says_so_when_the_port_is_taken(server, capsys):
     port = str(server.server_address[1])
     assert cli.main(["open", str(server.target.folder), "--port", port]) == 1
     assert f"can't listen on 127.0.0.1:{port}: Address already in use" in capsys.readouterr().err
+
+
+def test_an_older_graph_asks_for_a_new_scan_and_keeps_its_views(checkout, tmp_path):
+    out = tmp_path / "out"
+    scan(checkout("canopy-sample-firmware", "v1"), out)
+    newest = (out / "graph.json").read_bytes()
+    view = out / "views" / "heating-overview.json"
+    view.write_text(json.dumps(VIEW))
+    (out / "graph.json").write_text(newest.decode().replace('"format": "venation"', '"format": "canopy-graph"'))
+    with pytest.raises(ScanError, match="older canopy. Scan the code again"):
+        Target(out)
+    scan(None, out)
+    assert (out / "graph.json").read_bytes() == newest and view.read_text() == json.dumps(VIEW)
+    Target(out)

@@ -13,7 +13,7 @@ from canopy import schema
 
 SPEC = (Path(__file__).parents[1] / "docs/spec.md").read_text()
 EXAMPLES = {e["format"]: e for e in map(json.loads, re.findall(r"```json\n(.*?)```", SPEC, re.S))}
-GRAPH, VIEW = EXAMPLES["canopy-graph"], EXAMPLES["canopy-view"]
+GRAPH, VIEW = EXAMPLES["venation"], EXAMPLES["canopy-view"]
 TICK = "cpp:app::Thermostat::tick(int)"
 
 
@@ -34,12 +34,13 @@ def change_graph(edit):
     lambda g: g["files"][0].update(path="/home/me/Heater.h"),
     lambda g: g["files"][0].update(path="../Heater.h"),
     lambda g: g["items"][0].update(kind="struct"),
-    lambda g: g["items"][1].pop("owner"),
+    lambda g: g["items"][1].pop("declared_in"),
     lambda g: g["items"][1].pop("virtual"),
     lambda g: g["items"][1]["at"][0].update(line=0),
     lambda g: g["links"][0].update(certainty="unknown"),
     lambda g: g["links"][0].update(certainty="guessed"),
     lambda g: g["bodies"][TICK][0]["then"][0].pop("why"),
+    lambda g: g["bodies"][TICK][0]["then"][0].update(why="virtual method, a subclass may run instead"),
     lambda g: g["bodies"][TICK][0]["else"][0].update(to=[]),
     lambda g: g["bodies"][TICK][0]["else"][0].update(certainty="unknown"),
     lambda g: g["bodies"][TICK][0].update(step="unless"),

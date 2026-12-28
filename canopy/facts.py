@@ -235,7 +235,6 @@ class Language:
     name: str
     extensions: tuple[str, ...]
     project_files: tuple[str, ...] = ()      # other files it wants to see, such as Cargo.toml
-    virtual_why = "virtual method, a subclass may run instead"
     override_is_virtual = False              # overriding a virtual method makes it virtual too
     # Library methods whose result has a known relation to what they're called on:
     # "same" type, or its "element"
